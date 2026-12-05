@@ -51,3 +51,19 @@ pnpm bot:run --state /tmp/bot-run/states/frame-00020000.sav --frames 3000 --verb
 
 In the core, these are the bot's `save`/`load` hooks (`BotSave`/`BotLoad` in
 `core/game-hooks/bot_bridge.c`, exported as `WasmBotSaveState`/`WasmBotLoadState`).
+
+## Route questions
+
+`pnpm bot:route` asks the dataset (`packages/navigation/src/route-query`, `findRoute`) whether one screen
+can be reached from another with a given inventory, and if not, what is missing:
+
+```bash
+pnpm bot:route --from ow:0x2c --to room:0x90 --items "Power Glove,Lamp"
+```
+
+Screens are `screen-NNN`, `ow:<overworld area>`, `room:<underworld room>` or a screen name; items are
+names or `item-NNN`. `--keys none` stops assuming every small and big key; `--events` and `--checks`
+list story events and completed checks; `--json` prints the answer as JSON. The answer lists each
+crossing on the route and what it still needs: requirement tokens (`moonpearl`, `lift.2`, ...) and
+items from a connection's own `requirements`. The route needing the fewest blocked crossings wins.
+Answers are only as good as the dataset; see the gaps filed from roadmap item 7.
