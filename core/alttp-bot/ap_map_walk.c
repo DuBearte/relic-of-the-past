@@ -56,6 +56,7 @@ ap_enemy_near(struct xy link, int px)
 #define AP_DEFEND_PX 28 // an enemy this close to Link's box gets faced and struck
 
 #define AP_DEFEND_GIVE_UP_FRAMES 240  // no damage to it in this long: it can't be hurt (yet)
+#define AP_TROOPER_RUSH_PX 72
 #define AP_DEFEND_IGNORE_FRAMES 600   // then leave that slot alone this long
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
@@ -66,7 +67,7 @@ static int
 ap_enemy_to_strike(struct xy link)
 {
     int best = -1;
-    uint32_t best_dist = AP_DEFEND_PX + 1;
+    uint32_t best_dist = UINT32_MAX;
     for (size_t i = 0; i < N_SPRITES; i++) {
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
@@ -74,7 +75,9 @@ ap_enemy_to_strike(struct xy link)
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
-        if (dist < best_dist) {
+        // A ball-and-chain trooper is rushed while its ball is reeled in: it hits from beyond reach.
+        uint32_t reach = ap_sprites[i].type == 0x6A && ap_sprites[i].ai_state < 2 ? AP_TROOPER_RUSH_PX : AP_DEFEND_PX;
+        if (dist <= reach && dist < best_dist) {
             best_dist = dist;
             best = (int) i;
         }
@@ -92,6 +95,7 @@ ap_enemy_to_strike(struct xy link)
 #define AP_SPRITE_BALL_N_CHAIN 0x6A
 #define AP_BALL_N_CHAIN_SWINGING 2 // its AI state: 2 swings the ball, 3 throws it
 #define AP_BALL_REACH_PX 72
+#define AP_BALL_HUG_PX 16
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
 #define AP_SPIN 1
 #define AP_DODGE 1
@@ -104,7 +108,8 @@ ap_enemy_engageable(int i, struct xy link)
     if (i < 0 || ap_sprites[i].type == 0 || !ap_sprites[i].active) return false;
     if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) return false;
     if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) return false;
-    return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= AP_ENGAGE_PX;
+    uint32_t reach = ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? AP_BALL_REACH_PX + 8 : AP_ENGAGE_PX;
+    return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= reach;
 }
 
 // A ball-and-chain trooper swinging or throwing its ball within reach: step straight away from it
@@ -118,6 +123,7 @@ ap_dodge_ball(uint16_t * joypad, struct xy link)
         int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
         int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
         if (abs(dx) + abs(dy) > AP_BALL_REACH_PX) continue;
+        if (XYL1BOXDIST(link, e->tl, e->br) <= AP_BALL_HUG_PX) continue; // inside the ball's circle: keep fighting
         ap_joypad_setdir(joypad, 0);
         if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
         else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
@@ -184,12 +190,14 @@ ap_defend(uint16_t * joypad, struct xy link)
         bool charged = *ap_ram.link_spin_charge >= AP_SPIN_CHARGED;
         bool in_reach = false;
         for (int i = 0; i < N_SPRITES && !in_reach; i++) {
-            in_reach = ap_enemy_engageable(i, link) && XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= AP_SPIN_REACH_PX;
+            in_reach = ap_enemy_engageable(i, link) && XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br)
+                <= AP_SPIN_REACH_PX + (ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? 4 : 0);
         }
         if (charged && in_reach) JOYPAD_CLEAR(B);
         else if (*ap_ram.link_swordstate != 0 || *ap_ram.link_direction == facing_needed) JOYPAD_SET(B);
         else JOYPAD_CLEAR(B);
-        if (charged && !in_reach && abs(along) <= AP_HOLD_PX) ap_joypad_setdir(joypad, toward);
+        bool rush = e->type == AP_SPRITE_BALL_N_CHAIN && e->ai_state < AP_BALL_N_CHAIN_SWINGING;
+        if ((charged || rush) && !in_reach && abs(along) <= AP_HOLD_PX) ap_joypad_setdir(joypad, toward);
         return true;
     }
     // Swing only when facing it: a swing locks Link's facing until it ends, so mashing B while

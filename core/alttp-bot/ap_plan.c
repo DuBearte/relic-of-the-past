@@ -816,7 +816,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 if (task->type == TASK_SCRIPT_KILLDROPS && ap_sprites[i].drop == 0)
                     continue;
                 target = i;
-                LOGB("Targeting sprite #%zu", target);
+                LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
                 break;
             }
             if (target == (size_t)-1 && task->type == TASK_SCRIPT_KILLALL && XYINDOORS(screen->tl)
