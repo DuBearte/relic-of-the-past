@@ -69,6 +69,7 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node);
     X(SCRIPT_KILLALL) \
     X(SCRIPT_KILLDROPS) \
     X(BOMB) \
+    X(HOOKSHOT) \
 
 enum ap_task_type {
 #define X(type) CONCAT(TASK_, type),
@@ -91,6 +92,9 @@ struct ap_task {
     struct ap_node * node;
     uint8_t direction;
     uint8_t item;
+    struct xy xy;      // TASK_HOOKSHOT: where Link fires from
+    struct xy xy_to;   // TASK_HOOKSHOT: where he should land
+    int wait;          // TASK_HOOKSHOT: planner turns since the last press
 };
 extern struct ap_task * ap_task_list;
 

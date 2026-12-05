@@ -227,6 +227,10 @@ ap_print_task(const struct ap_task * task)
     case TASK_BOMB:
         buf += sprintf(buf, " [bomb=%s]", task->node->name);
         break;
+    case TASK_HOOKSHOT:
+        buf += sprintf(buf, " [%s from " PRIXY " to " PRIXY "]", dir_names[task->direction],
+                       PRIXYF(task->xy), PRIXYF(task->xy_to));
+        break;
     case TASK_NONE:
         break;
     }
@@ -253,6 +257,29 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
     enum ap_inventory equip = *ap_ram.current_item;
     int rc = ap_follow_targets(joypad, &equip);
     if (rc != RC_INPR) return rc;
+    uint8_t hook_dir;
+    struct xy hook_from, hook_to;
+    if (ap_hook_take_request(&hook_dir, &hook_from, &hook_to)) {
+        // At the edge of a gap the path crosses with the hookshot: equip it, fire, then walk on
+        // (state 0 plans the walk again from wherever Link lands).
+        struct ap_task * new_task = ap_task_prepend();
+        new_task->type = TASK_HOOKSHOT;
+        new_task->direction = hook_dir;
+        new_task->xy = hook_from;
+        new_task->xy_to = hook_to;
+        snprintf(new_task->name, sizeof new_task->name, "hookshot over gap");
+        if (*ap_ram.current_item != INVENTORY_HOOKSHOT) {
+            new_task = ap_task_prepend();
+            new_task->type = TASK_SET_INVENTORY;
+            new_task->item = INVENTORY_HOOKSHOT;
+            snprintf(new_task->name, sizeof new_task->name, "set hookshot");
+        }
+        LOGB("Hookshot hop: fire %s from " PRIXY " to land at " PRIXY,
+             dir_names[hook_dir], PRIXYF(hook_from), PRIXYF(hook_to));
+        task->state = 0;
+        task->timeout = 1;
+        return RC_INPR;
+    }
     if (equip != *ap_ram.current_item) {
         struct ap_task * new_task = ap_task_prepend(); 
         new_task->type = TASK_SET_INVENTORY;
@@ -648,6 +675,64 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 return RC_DONE;
             }
             break;
+        }
+        break;
+    case TASK_HOOKSHOT:;
+        // The planner only runs while Link is on the ground: it does not see the hook in flight
+        // or Link being pulled (state 0x13). It sees the press, then Link standing somewhere.
+        bool hook_out = false;
+        for (size_t i = 0; i < N_ANCILLIA; i++) {
+            if (ap_ancillia[i].type == 0x1F) {
+                hook_out = true;
+                break;
+            }
+        }
+        bool hook_moved = XYL1DIST(link, task->xy) >= 16;
+        switch (task->state) {
+        case 0:
+            if (ap_ram.inventory_base[INVENTORY_HOOKSHOT] == 0) {
+                LOG("No hookshot in inventory");
+                return RC_FAIL;
+            }
+            if (*ap_ram.current_item != INVENTORY_HOOKSHOT) {
+                LOG("Hookshot not equipped");
+                return RC_FAIL;
+            }
+            task->timeout = 200;
+            task->item = 0; // presses so far
+            task->state++;
+            // fallthrough
+        case 1:
+            // Face the gap. Link turns on the first frame of a press, before he moves much.
+            if ((uint8_t) (*ap_ram.link_direction / 2 + 1) != task->direction) {
+                ap_joypad_setdir(joypad, task->direction);
+                break;
+            }
+            task->state++;
+            break; // one frame with Y up, so the next press is a fresh one
+        case 2:
+            LOGB("Hookshot: firing %s from " PRIXY " (press %d)", dir_names[task->direction], PRIXYF(link), task->item + 1);
+            JOYPAD_SET(Y);
+            task->item++;
+            task->state++;
+            task->wait = 0;
+            break;
+        case 3:
+            if (hook_moved) {
+                LOGB("Hookshot: landed at " PRIXY " (aimed for " PRIXY ")", PRIXYF(link), PRIXYF(task->xy_to));
+                ap_update_map_screen(true);
+                return RC_DONE;
+            }
+            if (hook_out) break; // still flying, or coming back without a catch
+            if (++task->wait < 24) break;
+            // Nothing happened, or the hook came back without catching anything
+            if (task->item < 2) {
+                task->state = 1;
+                break;
+            }
+            LOGB("Hookshot: hook did not carry Link from " PRIXY " %s", PRIXYF(task->xy), dir_names[task->direction]);
+            ap_hook_note_failed(task->xy, task->direction);
+            return RC_FAIL;
         }
         break;
     case TASK_SCRIPT_SEQUENCE:

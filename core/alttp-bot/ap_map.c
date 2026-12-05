@@ -18,6 +18,7 @@ static struct ap_target {
     struct xy tl;
     uint16_t joypad;
     uint16_t joypad_mask;
+    uint8_t hook_dir; // != DIR_NONE: reach this target by firing the hookshot that way (from the target before it)
 } ap_targets[2048];
 static size_t ap_target_count = 0;
 static int ap_target_timeout = 0;
@@ -27,6 +28,15 @@ static struct xy ap_target_dst_tl;
 static struct xy ap_target_dst_br;
 static uint8_t ap_target_sprite_index = 0;
 static struct ap_screen * ap_target_screen;
+
+// A hookshot hop waiting to be fired (set by ap_follow_targets, taken by ap_hook_take_request)
+static struct ap_hook_request {
+    bool pending;
+    uint8_t dir;
+    struct xy from;
+    struct xy to;
+} ap_hook_request;
+
 
 const char * const ap_node_type_names[] = {
 #define X(type) [CONCAT(NODE_, type)] = #type,
@@ -235,6 +245,7 @@ struct point_state {
     struct point_state * from;
     uint32_t gscore;
     uint32_t fscore;
+    uint8_t hook_dir; // reached from `from` by a hookshot hop in this direction (DIR_NONE: walked)
 
     // Parts that can be cached for the same (screen, frame #)
     struct xy xy;
@@ -463,9 +474,10 @@ ap_map_attr_from_ram(struct xy point)
         }
         //return a;
 
-        // Patch: make 0x27 always mean a hammerable peg; fences etc turned to 0x01
+        // Patch: make 0x27 always mean a hammerable peg; fences etc turned into a wall. They are
+        // still hookshot targets, so they get their own wall value (AP_ATTR_OW_HOOK_POST).
         if (a == 0x27 && tile != 0x021B) {
-            return 0x01;
+            return AP_ATTR_OW_HOOK_POST;
         }
 
         return a;
@@ -690,6 +702,7 @@ ap_set_targets(size_t count)
     assert(count < sizeof(ap_targets) / sizeof(*ap_targets));
     ap_target_count = count;
     ap_target_timeout = 0;
+    ap_hook_request.pending = false;
     if (count == 0) 
         return 0;
 
@@ -815,6 +828,21 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         leave_count++;
         assert_bp(leave_count % 32 != 0);
         return RC_FAIL;
+    }
+
+    if (target.hook_dir != DIR_NONE) {
+        // Next step is a hookshot hop. The target before it (just passed) is the launch point.
+        struct xy launch = ap_targets[ap_target_count].tl;
+        if (XYL1DIST(link, launch) <= 2) {
+            // Stop here; the task fires the hookshot (ap_task_follow_targets)
+            ap_hook_request = (struct ap_hook_request) {
+                .pending = true, .dir = target.hook_dir, .from = link, .to = target.tl,
+            };
+            ap_target_count--;
+            return RC_INPR;
+        }
+        // Not lined up yet: walk to the launch point first
+        target = (struct ap_target) { .tl = launch };
     }
 
     //INFO("L:" PRIXY "; %zu:" PRIXY "; %d %#x", PRIXYF(link), ap_target_count, PRIXYF(ap_targets[ap_target_count-1]), ap_target_timeout, *ap_ram.push_dir_bitmask);
@@ -985,6 +1013,183 @@ ap_path_heuristic(struct xy src, struct xy dst_tl, struct xy dst_br)
 
 static volatile bool save_local_state = false;
 
+// ---- Hookshot hops ----------------------------------------------------------------------------
+// How the game's hookshot works (zelda3 src: LinkItem_Hookshot / AncillaAdd_Hookshot in player.c,
+// Ancilla1F_Hookshot / Hookshot_CheckTileCollision in ancilla.c / tile_detect.c):
+//  - Y fires it in the direction Link faces. The head moves 4 px a frame for 32 frames (~128 px),
+//    then comes back. It latches only after its 4th frame out.
+//  - Each frame it reads the two tile attributes at its leading edge. It latches ("misc" tiles)
+//    on 0x27 hookshot posts, 0x50-0x56 pots/rocks/bushes, 0x58-0x5D and 0x63 chests, 0x67 pegs,
+//    0x70-0x7F pots, 0xC0-0xCF torches. Other walls (0x01-0x03, 0x26, 0x43, ...), slopes, stairs
+//    and ledges stop it. Pits, deep water and floor do not, so it flies over gaps.
+//  - Latched, Link (state 0x13, untouchable) is pulled in a straight line until he is right in
+//    front of the target, over pits and water, then dropped back to the ground state there.
+// The pathfinder grid is 8 px; a cell (x, y) is Link's 16x16 body with its top-left at that tile.
+#define AP_HOOK_MIN_CELLS 2     // target at least this many tiles past the hook's first tile
+#define AP_HOOK_MAX_CELLS 14    // and at most this many (the game reaches ~16)
+#define AP_HOOK_COST 512        // extra path cost of a hop over walking the same distance
+
+static struct ap_hook_failure {
+    struct xy from;
+    uint8_t dir;
+} ap_hook_failures[32];
+static size_t ap_hook_failure_count;
+
+bool
+ap_hook_take_request(uint8_t * dir_out, struct xy * from_out, struct xy * to_out)
+{
+    if (!ap_hook_request.pending) return false;
+    ap_hook_request.pending = false;
+    *dir_out = ap_hook_request.dir;
+    *from_out = ap_hook_request.from;
+    *to_out = ap_hook_request.to;
+    return true;
+}
+
+void
+ap_hook_note_failed(struct xy from, uint8_t dir)
+{
+    struct ap_hook_failure * f = &ap_hook_failures[ap_hook_failure_count++ % 32];
+    f->from = from;
+    f->dir = dir;
+    LOGB("Hookshot hop " PRIXY " %s marked as not working", PRIXYF(from), dir_names[dir]);
+}
+
+static bool
+ap_hook_failed_before(struct xy from, uint8_t dir)
+{
+    size_t n = MIN(ap_hook_failure_count, (size_t) 32);
+    for (size_t i = 0; i < n; i++) {
+        if (ap_hook_failures[i].dir == dir && XYL1DIST(ap_hook_failures[i].from, from) <= 8)
+            return true;
+    }
+    return false;
+}
+
+static bool
+ap_has_hookshot(void)
+{
+    return ap_ram.inventory_base[INVENTORY_HOOKSHOT] != 0;
+}
+
+// The hook latches onto this tile.
+static bool
+ap_hook_latch_tile(uint8_t raw, bool indoors)
+{
+    if (raw == 0x27) return true;
+    if (!indoors && raw == AP_ATTR_OW_HOOK_POST) return true;
+    if (raw >= 0x50 && raw <= 0x56) return true;
+    if (raw >= 0x58 && raw <= 0x5D) return true;
+    if (raw == 0x63 || raw == 0x67) return true;
+    if (raw >= 0x70 && raw <= 0x7F) return true;
+    if (raw >= 0xC0 && raw <= 0xCF) return true;
+    return false;
+}
+
+// The hook flies over this tile (TileDetect_ExecuteInner sets none of the bits that stop it).
+static bool
+ap_hook_fly_tile(uint8_t raw, bool indoors)
+{
+    switch (raw) {
+    case 0x01: case 0x02: case 0x03: case 0x26: case 0x43: case 0x46: case 0x57: case 0x44:
+        return false; // walls, signs, bonk rocks, spikes
+    case 0x04: case 0x0b: case 0x6c: case 0x6d: case 0x6e: case 0x6f:
+        return !indoors; // walls indoors only
+    case 0x42:
+        return indoors; // gravestone outdoors
+    case 0x1d: case 0x1e: case 0x1f: case 0x22: case 0x3d: case 0x3e: case 0x3f:
+        return false; // stairs
+    }
+    if (raw >= 0x10 && raw <= 0x13) return false; // slopes
+    if (raw >= 0x18 && raw <= 0x1b) return false;
+    if (raw >= 0x28 && raw <= 0x2f) return false; // ledges: the hook's ledge handling is not modelled
+    if (raw >= 0x30 && raw <= 0x37) return false; // stairs
+    if (ap_hook_latch_tile(raw, indoors)) return false;
+    if (raw >= 0xF0) return false; // flaggable doors
+    return true;
+}
+
+// Find a hookshot hop for Link standing at cell `node`, firing in cardinal direction `dir`.
+// `st(x, y)` is the pathfinder state. On success returns the landing cell and the hop length.
+#define ST(x, y) (base[(int) (y) * stride + (int) (x)])
+static bool
+ap_hook_find_hop(struct point_state * base, int stride, struct xy grid, struct xy node, uint8_t dir,
+                 bool indoors, struct xy * land_out, int * cells_out)
+{
+    int lx = node.x, ly = node.y;
+    int dx = dir_dx[dir], dy = dir_dy[dir];
+    // First tile line the hook head reads, and the two tiles across the line (Link is 2 tiles wide)
+    int line0;
+    switch (dir) {
+    case DIR_U: line0 = ly - 1; break;
+    case DIR_D: line0 = ly + 2; break;
+    case DIR_L: line0 = lx - 1; break;
+    case DIR_R: line0 = lx + 2; break;
+    default: return false;
+    }
+    int across = (dy != 0) ? lx : ly;
+    int step = (dy != 0) ? dy : dx;
+    int limit = (dy != 0) ? grid.y : grid.x;
+    int target = -1;
+    for (int k = 0; k <= AP_HOOK_MAX_CELLS; k++) {
+        int line = line0 + k * step;
+        if (line < 0 || line >= limit) return false;
+        uint8_t t0, t1;
+        if (dy != 0) {
+            t0 = ST(across, line).raw_tile;
+            t1 = ST(across + 1, line).raw_tile;
+        } else {
+            t0 = ST(line, across).raw_tile;
+            t1 = ST(line, across + 1).raw_tile;
+        }
+        if (ap_hook_latch_tile(t0, indoors) || ap_hook_latch_tile(t1, indoors)) {
+            if (k < AP_HOOK_MIN_CELLS) return false;
+            target = line;
+            break;
+        }
+        if (!ap_hook_fly_tile(t0, indoors) || !ap_hook_fly_tile(t1, indoors))
+            return false;
+    }
+    if (target < 0) return false;
+
+    // Where Link ends up (worked out from LinkState_Hookshotting's stop offsets), plus one more
+    // cell he may overlap: both must be solid ground.
+    int land, land2;
+    switch (dir) {
+    case DIR_U: land = target + 1; land2 = target + 2; break;
+    case DIR_D: land = target - 2; land2 = target - 3; break;
+    case DIR_L: land = target + 1; land2 = target + 2; break;
+    case DIR_R: land = target - 3; land2 = target - 2; break;
+    default: return false;
+    }
+    int lines[2] = { land, land2 };
+    for (int i = 0; i < 2; i++) {
+        struct xy c = (dy != 0) ? XY(across, lines[i]) : XY(lines[i], across);
+        if (c.x < 1 || c.y < 1 || c.x + 1 >= grid.x || c.y + 1 >= grid.y) return false;
+        if (ST(c.x, c.y).cost >= (1 << 20)) return false;
+        for (int j = 0; j < 4; j++) {
+            if (!(ST(c.x + (j & 1), c.y + (j >> 1)).tile_attrs & TILE_ATTR_WALK)) return false;
+        }
+    }
+    // The hop must actually cross something Link cannot walk over, or it is just a slow walk.
+    int from_line = (dy != 0) ? ly : lx;
+    bool crosses_gap = false;
+    for (int line = from_line + step; line != land; line += step) {
+        struct xy c = (dy != 0) ? XY(across, line) : XY(line, across);
+        if (ST(c.x, c.y).cost >= (1 << 20)) {
+            crosses_gap = true;
+            break;
+        }
+    }
+    if (!crosses_gap) return false;
+
+    *land_out = (dy != 0) ? XY(across, land) : XY(land, across);
+    *cells_out = ABS(land - from_line);
+    return true;
+}
+#undef ST
+
+
 static int
 ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy destination_tl, struct xy destination_br, bool commit)
 {
@@ -1092,6 +1297,7 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             for (uint16_t x = 0; x < grid.x; x++) {
                 assert_bp(&state[y][x] == &buf[0x83 + (grid.x + 2) * y + x]);
                 state[y][x].from = NULL;
+                state[y][x].hook_dir = DIR_NONE;
                 state[y][x].xy = XYOP1(XYOP2(XY(x, y), +, tl_offset), * 8);
                 state[y][x].gscore = (uint32_t) -1;
                 state[y][x].fscore = (uint32_t) -1;
@@ -1299,6 +1505,9 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
         }
     }
 
+    const bool can_hook = ap_has_hookshot();
+    const bool indoors = XYINDOORS(screen->tl);
+
     static struct pq * pq = NULL;
     if (pq == NULL) {
         pq = pq_create(sizeof(struct xy));
@@ -1438,6 +1647,7 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 final_xy = neighbor;
                 state[neighbor.y][neighbor.x].from = &state[node.y][node.x];
                 state[neighbor.y][neighbor.x].gscore = gscore;
+                state[neighbor.y][neighbor.x].hook_dir = DIR_NONE;
                 goto search_done;
             }
 
@@ -1446,11 +1656,39 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             state[neighbor.y][neighbor.x].from = &state[node.y][node.x];
             state[neighbor.y][neighbor.x].gscore = gscore;
             state[neighbor.y][neighbor.x].fscore = fscore;
+            state[neighbor.y][neighbor.x].hook_dir = DIR_NONE;
             
             // Issue: neighbor.y == grid.y
             assert_bp(XYUNDER(neighbor, grid));
             assert_bp(state[neighbor.y][neighbor.x].ledge != 0xFF);
             pq_push(pq, fscore, &neighbor);
+        }
+
+        // Hookshot hops over gaps (only with the hookshot; see ap_hook_find_hop)
+        if (can_hook && node_state->ledge == 0) {
+            for (uint8_t d = DIR_U; d <= DIR_R; d++) {
+                struct xy land;
+                int cells;
+                if (!ap_hook_find_hop(&state[0][0], grid.x + 2, grid, node, d, indoors, &land, &cells))
+                    continue;
+                if (ap_hook_failed_before(node_state->xy, d))
+                    continue;
+                uint32_t gscore = node_state->gscore + (uint32_t) cells * dir_cost[d] + AP_HOOK_COST
+                    + state[land.y][land.x].cost;
+                if (gscore >= (1 << 20) || gscore >= state[land.y][land.x].gscore)
+                    continue;
+                state[land.y][land.x].from = &state[node.y][node.x];
+                state[land.y][land.x].gscore = gscore;
+                state[land.y][land.x].hook_dir = d;
+                uint32_t heuristic = ap_path_heuristic(land, dst_tl, dst_br);
+                if (heuristic == 0) {
+                    final_xy = land;
+                    goto search_done;
+                }
+                min_heuristic = MIN(heuristic, min_heuristic);
+                state[land.y][land.x].fscore = gscore + heuristic;
+                pq_push(pq, gscore + heuristic, &land);
+            }
         }
     }
     if (commit) LOG("A* timed out, min heuristic: %lu", min_heuristic);
@@ -1481,7 +1719,11 @@ search_done:;
         assert_bp(next->from == NULL || !XYEQ(next->from->xy, XY(0,0)));
         assert_bp(next->raw_tile != 0x10);
 
-        if (!next->ledge) {
+        if (next->hook_dir != DIR_NONE) {
+            // Landing point of a hookshot hop; the launch point is the next one added (next->from)
+            ap_targets[count++] = (struct ap_target) { .tl = next->xy, .hook_dir = next->hook_dir };
+            LOG("Path uses hookshot hop %s to " PRIXY, dir_names[next->hook_dir], PRIXYF(next->xy));
+        } else if (!next->ledge) {
             if (true || !XYEQ(dir, last_dir)) {
                 //XXX This is normally bad, but for now assume recoil
                 //assert_bp(!((next->xy.x <= screen->tl.x + 15) || (next->xy.y <= screen->tl.y + 15)));
@@ -3653,6 +3895,21 @@ ap_map_import(const char * filename) {
 
 void
 ap_map_tick() {
+    // Node-to-node distances are cached per screen; hookshot hops change them. Redo them all once
+    // when the hookshot comes (or goes), so the planner sees the routes it opens.
+    static bool had_hookshot = false;
+    if (ap_has_hookshot() != had_hookshot) {
+        had_hookshot = ap_has_hookshot();
+        LOGB("Hookshot %s: recomputing screen distances", had_hookshot ? "gained" : "lost");
+        for (struct xy xy = XY(0, 0); xy.y < 0x8000; xy.y += 0x100) {
+            for (xy.x = 0; xy.x < 0xC000; xy.x += 0x100) {
+                struct ap_screen * s = map_screens[XYMAPSCREEN(xy)];
+                if (s == NULL || !XYEQ(s->tl, xy)) continue;
+                ap_map_screen_update_distances(s);
+            }
+        }
+    }
+
     struct ap_screen * screen = ap_update_map_screen(false);
     assert_bp(screen->dungeon_room == (uint16_t) -1 || screen->dungeon_room == *ap_ram.dungeon_room);
     if (ap_sprites_changed) {
