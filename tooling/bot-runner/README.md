@@ -41,6 +41,12 @@ worse), `NEW` (no baseline for this machine yet), `SKIP` (start file missing) or
 run is worse than its baseline and 2 when a run could not be played or the WASM core is older than
 `core/alttp-bot`.
 
+A check is counted each time the game hands Link an item (its item-receipt effect starts): a chest,
+including the small rupee, bomb and arrow chests where Link does not hold the item up, an NPC's gift
+or a heart piece. Three runs exist to collect checks, each with a 30,000-frame budget: `sanctuary-kak`
+(from the Sanctuary towards Kakariko), `eastern-checks` (from the Eastern Palace entrance) and
+`hyrule-castle` (from the castle checkpoint). Their check counts must stay above zero.
+
 A run fails with fewer checks collected, rooms or overworld areas seen, or with more cheat writes,
 deaths or distinct failed goals than its baseline line. Doing better passes and says so; `--update` then
 raises the baseline (and records lines for runs marked `NEW`).
@@ -58,7 +64,7 @@ Each line of `check-baseline.txt` is: name, start, frames, start hash, then the 
 `checkpoint:NAME` (`DATA/bot/checkpoints/NAME.sav`, roadmap item 5a). Starts are built locally from each
 machine's own save, never committed, so the hash says which machine's start a line belongs to; a run can
 have one line per machine. On a new machine: `pnpm bot:check --make-starts --update` once, then commit the
-new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss` so far) need `pnpm bot:checkpoints` first; checkpoints are
+new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss`, `sanctuary-kak`, `eastern-checks`, `hyrule-castle` so far) need `pnpm bot:checkpoints` first; checkpoints are
 built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
 as each dungeon item closes.
 
