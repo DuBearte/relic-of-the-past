@@ -207,6 +207,7 @@ const main = async () => {
   stageFiles(mod, inputs);
   console.log(`rom ${inputs.rom}\nsave ${inputs.sram ?? '(fresh)'}\nmap ${inputs.map ?? '(empty)'}\nseed ${opts.seed}, ${opts.frames} frames`);
   startBot(mod, call, opts, inputs);
+  console.log(`[bot] start: ${mod.ccall('WasmBotStartLine', 'string', [], [])}`);
   const secs = opts.goto ? goThenPlay(call, opts) : playFrames(call, opts);
   call('WasmBotExportMemory');
   console.log(`played ${opts.frames} frames (bot ticked ${call('WasmBotFrame')}) in ${secs.toFixed(1)} s, ${Math.round(opts.frames / Math.max(secs, 1e-3))} frames/s`);
