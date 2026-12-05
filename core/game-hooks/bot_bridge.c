@@ -47,7 +47,38 @@ static uint8_t *BotCoreTable(uint32_t addr) {
   return NULL;
 }
 
+// The bot's ROM table addresses (ap_snes.h) are the Japan 1.0 ROM's. When the bot is handed a USA
+// ROM (country byte 01 in the header), the tables that moved between the two are read at their
+// USA addresses. Each range is a JP table and the distance it moved, found by locating the table's
+// contents in the USA ROM (the sprite hitbox tables match zelda3's kSpriteHitbox_*, the chest table
+// is the one the asset extractor reads at 01E96E, the entrance coordinates the ones it reads at
+// 02CF59/02D063, and the per-area overlay table lines up with the large-area quadrants).
+typedef struct BotRomShift { uint32 jp, size; int32 delta; } BotRomShift;
+static const BotRomShift kBotUsaShifts[] = {
+  { 0x01e96c, 168 * 3, +2 },       // dungeon_chests
+  { 0x02ccbd, 0x214, +0x29c },     // entrance_ys, entrance_xs
+  { 0x02eb29, 0x80 * 2, +0x29c },  // over_overlay_map16s
+  { 0x06f735, 6 * 0x20, -6 },      // hitbox_x_lo .. hitbox_height
+};
+
+static bool BotRomIsUsa(void) {
+  return g_bot_rom != NULL && g_bot_rom_size > 0x7fd9 && g_bot_rom[0x7fd9] == 0x01;
+}
+
+static uint32_t BotRomAddress(uint32_t addr) {
+  if (!BotRomIsUsa())
+    return addr;
+  uint32 a = addr & 0x7fffff;
+  for (size_t i = 0; i < sizeof kBotUsaShifts / sizeof kBotUsaShifts[0]; i++) {
+    const BotRomShift *s = &kBotUsaShifts[i];
+    if (a >= s->jp && a < s->jp + s->size)
+      return (uint32_t)((int32_t)addr + s->delta);
+  }
+  return addr;
+}
+
 static uint8_t *BotBase(uint32_t addr) {
+  addr = BotRomAddress(addr);
   uint32 bank = (addr >> 16) & 0xff;
   uint32 off = addr & 0xffff;
   uint8_t *core_table = BotCoreTable(addr & 0x7fffff);
