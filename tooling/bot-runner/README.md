@@ -58,7 +58,9 @@ Each line of `check-baseline.txt` is: name, start, frames, start hash, then the 
 `checkpoint:NAME` (`DATA/bot/checkpoints/NAME.sav`, roadmap item 5a). Starts are built locally from each
 machine's own save, never committed, so the hash says which machine's start a line belongs to; a run can
 have one line per machine. On a new machine: `pnpm bot:check --make-starts --update` once, then commit the
-new lines. Add one run per dungeon (from its checkpoint) as each dungeon item closes.
+new lines. Checkpoint runs (`sanctuary`, `eastern` so far) need `pnpm bot:checkpoints` first; checkpoints are
+built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
+as each dungeon item closes.
 
 ## Save states and replaying a stuck spot
 
