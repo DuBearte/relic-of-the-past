@@ -87,7 +87,7 @@ ap_enemy_to_strike(struct xy link)
 // AP_ENGAGE_PX (a sword hit knocks it back out of reach), then let the walk resume.
 #define AP_ENGAGE_PX 48
 #define AP_HOLD_PX 32    // along the facing axis: closer than this, hold and let it come
-#define AP_SWING_PX 28   // along the facing axis: start the swing (the blade takes a few frames)
+#define AP_SWING_PX 36   // along the facing axis: start the swing (the blade takes a few frames)
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
 
 static bool
