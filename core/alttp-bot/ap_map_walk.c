@@ -94,7 +94,7 @@ ap_enemy_to_strike(struct xy link)
 #define AP_SWING_PX 36   // along the facing axis: start the swing (the blade takes a few frames)
 #define AP_SPRITE_BALL_N_CHAIN 0x6A
 #define AP_BALL_N_CHAIN_SWINGING 2 // its AI state: 2 swings the ball, 3 throws it
-#define AP_BALL_REACH_PX 72
+#define AP_BALL_REACH_PX 84
 #define AP_BALL_HUG_PX 16
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
 #define AP_SPIN 1
@@ -153,7 +153,7 @@ ap_defend(uint16_t * joypad, struct xy link)
         last_hp = ap_sprites[engaged].hp;
         hurt_at = ap_frame;
     }
-    if (keep && ap_frame - hurt_at > AP_DEFEND_GIVE_UP_FRAMES) {
+    if (keep && ap_frame - hurt_at > AP_DEFEND_GIVE_UP_FRAMES && ap_sprites[engaged].type != AP_SPRITE_BALL_N_CHAIN) {
         LOG("Sprite #%d (type %#x) takes no damage; leaving it alone", engaged, ap_sprites[engaged].type);
         ap_defend_ignore_until[engaged] = ap_frame + AP_DEFEND_IGNORE_FRAMES;
         keep = false;
