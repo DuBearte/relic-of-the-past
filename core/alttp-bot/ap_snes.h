@@ -53,6 +53,7 @@ extern bool ap_manual_mode;
     X(link_swordstate,      uint8_t,   0x7E003A)   \
     X(link_falling,         uint8_t,   0x7E005B)   \
     X(link_state,           uint8_t,   0x7E005D)   \
+    X(link_spin_charge,     uint8_t,   0x7E0079)   \
     X(link_lower_level,     uint8_t,   0x7E00EE)   \
     X(link_on_switch,       uint16_t,  0x7E0430)   \
     X(overworld_index,      uint16_t,  0x7E008A)   \

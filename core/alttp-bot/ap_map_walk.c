@@ -55,7 +55,7 @@ ap_enemy_near(struct xy link, int px)
 #define AP_DEFEND 1 // 0 turns the fight reflex off (for comparisons)
 #define AP_DEFEND_PX 28 // an enemy this close to Link's box gets faced and struck
 
-#define AP_DEFEND_GIVE_UP_FRAMES 120  // no damage to it in this long: it can't be hurt (yet)
+#define AP_DEFEND_GIVE_UP_FRAMES 240  // no damage to it in this long: it can't be hurt (yet)
 #define AP_DEFEND_IGNORE_FRAMES 600   // then leave that slot alone this long
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
@@ -93,6 +93,10 @@ ap_enemy_to_strike(struct xy link)
 #define AP_BALL_N_CHAIN_SWINGING 2 // its AI state: 2 swings the ball, 3 throws it
 #define AP_BALL_REACH_PX 72
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
+#define AP_SPIN 1
+#define AP_DODGE 1
+#define AP_SPIN_CHARGED 48 // the game's spin charge (0x79) that releases a spin attack
+#define AP_SPIN_REACH_PX 12 // the spin's box reaches about 14 px past Link's own box
 
 static bool
 ap_enemy_engageable(int i, struct xy link)
@@ -128,7 +132,7 @@ ap_defend(uint16_t * joypad, struct xy link)
 {
     static int engaged = -1;
     if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF) return false;
-    if (ap_dodge_ball(joypad, link)) return true;
+    if (AP_DODGE && ap_dodge_ball(joypad, link)) return true;
     // Keep on the enemy being fought, unless another one is clearly closer (it would hit first).
     int nearest = ap_enemy_to_strike(link);
     bool keep = ap_enemy_engageable(engaged, link);
@@ -173,6 +177,20 @@ ap_defend(uint16_t * joypad, struct xy link)
     if (abs(across) > AP_ALIGN_PX) {
         if (horizontal) *joypad |= across < 0 ? SNES_MASK(UP) : SNES_MASK(DOWN);
         else *joypad |= across < 0 ? SNES_MASK(LEFT) : SNES_MASK(RIGHT);
+    }
+    // Guards parry a swing that meets their own sword, but not a spin attack: charge it on the
+    // way in (hold B) and let go once the enemy is inside the spin's reach.
+    if (AP_SPIN && *ap_ram.inventory_sword >= 1) {
+        bool charged = *ap_ram.link_spin_charge >= AP_SPIN_CHARGED;
+        bool in_reach = false;
+        for (int i = 0; i < N_SPRITES && !in_reach; i++) {
+            in_reach = ap_enemy_engageable(i, link) && XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= AP_SPIN_REACH_PX;
+        }
+        if (charged && in_reach) JOYPAD_CLEAR(B);
+        else if (*ap_ram.link_swordstate != 0 || *ap_ram.link_direction == facing_needed) JOYPAD_SET(B);
+        else JOYPAD_CLEAR(B);
+        if (charged && !in_reach && abs(along) <= AP_HOLD_PX) ap_joypad_setdir(joypad, toward);
+        return true;
     }
     // Swing only when facing it: a swing locks Link's facing until it ends, so mashing B while
     // turned away keeps him swinging at nothing.
