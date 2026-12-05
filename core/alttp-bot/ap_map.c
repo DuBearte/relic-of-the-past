@@ -3926,3 +3926,11 @@ ap_map_tick() {
         //ap_map_screen_update_distances(screen);
     }
 }
+
+void
+ap_map_for_each_screen(void (*fn)(const struct ap_screen * screen, void * ctx), void * ctx) {
+    for (size_t i = 0; i < sizeof(map_screens) / sizeof(*map_screens); i++) {
+        struct ap_screen * screen = map_screens[i];
+        if (screen != NULL && XYMAPSCREEN(screen->tl) == i) fn(screen, ctx);
+    }
+}

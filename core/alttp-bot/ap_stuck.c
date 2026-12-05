@@ -3,6 +3,7 @@
 #include <string.h>
 #include "ap_stuck.h"
 #include "ap_cheat.h"
+#include "ap_report.h"
 #include "ap_macro.h"
 #include "ap_map.h"
 #include "ap_plan.h"
@@ -108,6 +109,7 @@ ap_stuck_record(const struct ap_goal * goal, const struct ap_task * task) {
     struct ap_stuck_entry * e = find_or_add(goal_text);
     if (e == NULL) return;
     e->fails++;
+    ap_report_goal_failed(!e->seen_this_run);
     if (!e->seen_this_run) {
         e->seen_this_run = true;
         e->runs++;
