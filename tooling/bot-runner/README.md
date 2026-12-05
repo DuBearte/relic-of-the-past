@@ -177,3 +177,12 @@ run that counts toward a dungeon item may start from one, the final vanilla runs
 | `turtle-rock-boss` | boss room 0xa4 door (entered from 0xd6) |
 | `ganons-tower` | dungeon entrance, room 0x0c |
 | `ganons-tower-boss` | boss room 0x0d door (entered from 0x0c) |
+
+## Brain and hands (roadmap item 9, in progress)
+
+`--brain` lets a TypeScript planner pick the checks (`tooling/bot-runner/brain.mjs`). It reads the
+inventory and done checks through the tracker, routes over the dataset (`findRoute`) from Link's room
+or area, and sends the bot to the cheapest reachable chest it has mapped (`WasmBotGoTo`). The bot's own
+chest, NPC and item goals wait (`WasmBotSetHostPicksChecks`); it only explores on its own when the
+brain has nothing. The gifted hammer, gloves, lamp and hookshot and the seed read-ahead are off
+(turn one back on with `--cheat NAME=on`). Lines starting `[brain]` show each choice.

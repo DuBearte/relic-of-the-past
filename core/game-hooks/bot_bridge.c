@@ -439,6 +439,18 @@ int WasmBotGoTo(int room, int index, int node_type) {
   return g_bot_initialized && ap_plan_goto((uint16_t)room, (uint8_t)index, (uint8_t)node_type) == 0 ? 1 : 0;
 }
 
+// With 1 the host picks every check (WasmBotGoTo) and the bot only explores on its own.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSetHostPicksChecks(int on) { ap_plan_host_picks_checks = on != 0; }
+
+// 1 while the node asked for with WasmBotGoTo is still being worked on.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotGoToActive(void) { return ap_plan_goto_active() ? 1 : 0; }
+
+// Where Link is, for a host planner: 0x10000 | underworld room indoors, else the overworld area.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotWhere(void) { return player_is_indoors ? 0x10000 | dungeon_room_index : overworld_screen_index; }
+
 // Map rooms next to Link's before he enters them (default on); see BotPrebuildRoom.
 EMSCRIPTEN_KEEPALIVE
 void WasmBotSetPrebuild(int on) { ap_map_prebuild_enabled = on != 0; }

@@ -40,6 +40,9 @@ struct ap_goal * ap_goal_list = &_ap_goal_list;
 static struct ap_goal * ap_active_goal = NULL;
 // The goal the host asked for (ap_plan_goto): taken ahead of the rest while it can be scored.
 static struct ap_goal * ap_forced_goal = NULL;
+// With a host planner (roadmap item 9) the bot does not pick checks itself: its own chest, NPC and
+// item goals wait, and only exploring, pickups and scripts remain as its fallback.
+bool ap_plan_host_picks_checks = false;
 static struct ap_task _ap_task_list = {.next = &_ap_task_list, .prev = &_ap_task_list};
 struct ap_task * ap_task_list = &_ap_task_list;
 static bool ap_new_goals = true;
@@ -171,18 +174,6 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node)
         }
         if (node->tile_attr == 0x55) {
             ap_req_require(&goal->req, 0, REQUIREMENT_GLOVES_1);
-        }
-        if (strcmp(node->name, "door 0x24") == 0) {
-            // Castle door to Agahnim
-            ap_req_require(&goal->req, 0, REQUIREMENT_MASTER_SWORD);
-        }
-        if (strcmp(node->name, "door 0x09") == 0) {
-            // Desert Palace
-            ap_req_require(&goal->req, 0, REQUIREMENT_BOOK);
-        }
-        if (strcmp(node->name, "door 0x63") == 0) {
-            // Big-bomb Fairy
-            ap_req_require(&goal->req, 0, REQUIREMENT_FIVESIX_CRYSTALS);
         }
     }
     ap_goal_count[goal->type]++;
@@ -1068,6 +1059,10 @@ ap_goal_fail(struct ap_goal * goal)
     goal->attempts++;
     if (goal->attempts > 3) {
         LOG(TERM_BOLD("Permafailing goal: ") TERM_RED(TERM_BOLD(PRIGOAL)), PRIGOALF(goal));
+        if (goal == ap_forced_goal) {
+            LOGB("Gave up on the requested node: " PRIGOAL, PRIGOALF(goal));
+            ap_forced_goal = NULL;
+        }
         LL_EXTRACT(goal);
         LL_PUSH(&_ap_goal_dropped, goal);
         //ap_graph_extract(&goal->graph);
@@ -1096,6 +1091,10 @@ retry_new_goal:;
             continue;
         }
         if (score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) {
+            continue;
+        }
+        if (ap_plan_host_picks_checks && goal != ap_forced_goal &&
+                (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM)) {
             continue;
         }
         assert(score >= 0);
@@ -1471,4 +1470,10 @@ ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
     ap_manual_mode = false;
     LOGB("Going to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
     return 0;
+}
+
+// Whether a node the host asked for (ap_plan_goto) is still being worked on.
+bool
+ap_plan_goto_active(void) {
+    return ap_forced_goal != NULL;
 }
