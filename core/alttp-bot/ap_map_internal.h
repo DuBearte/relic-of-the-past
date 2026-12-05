@@ -142,3 +142,4 @@ ap_sprite_is_destination(size_t i, struct xy dst_tl, struct xy dst_br)
 
 void ap_map_link_transitions(void);
 void ap_map_prebuild_neighbors(void);
+void ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node);

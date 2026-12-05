@@ -433,6 +433,12 @@ void WasmBotSeed(unsigned seed) { srand(seed); }
 EMSCRIPTEN_KEEPALIVE
 int WasmBotFrame(void) { return (int)g_bot_frame; }
 
+// Send the bot to the map node with these game ids (ap_plan_goto). 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotGoTo(int room, int index, int node_type) {
+  return g_bot_initialized && ap_plan_goto((uint16_t)room, (uint8_t)index, (uint8_t)node_type) == 0 ? 1 : 0;
+}
+
 // Map rooms next to Link's before he enters them (default on); see BotPrebuildRoom.
 EMSCRIPTEN_KEEPALIVE
 void WasmBotSetPrebuild(int on) { ap_map_prebuild_enabled = on != 0; }

@@ -63,6 +63,8 @@ void ap_report_print(void);
 void ap_map_prebuild_here(void);
 // in ap_map_nodes.c: whether rooms next to Link's are mapped before he enters them (default on)
 extern bool ap_map_prebuild_enabled;
+// in ap_plan.c: go to the map node with these game ids (ap_map.h); 0, or -1 if the map lacks it
+int ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type);
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included
 void ap_plan_resume(void);
 

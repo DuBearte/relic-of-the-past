@@ -81,4 +81,11 @@ of game memory is put back (checked: game memory over 100,000 frames is identica
 a build-and-restore only). Doors facing each other across a room or cell border are linked, and nodes
 carry game ids (room or overworld area, and slot or direction). `--no-prebuild` turns it off.
 `--warp ROOM:COL:ROW[:PALACE]` puts Link in a room after loading (a test aid; the palace index sets the
-current dungeon).
+current dungeon). `--goto ROOM:INDEX:TYPE` sends the bot to the map node with those game ids (an
+underworld room or 0x8000 | overworld area; a chest slot or a direction 1-4 = U D L R; node type 2 =
+chest, 3 = transition), as the app's planner will (roadmap item 9). `goals.txt` (the bot's goal list
+with scores) is written to `--out` too.
+
+Example (roadmap item 6's check): from a state outside the Eastern Palace whose map holds room 0xB9
+only as prebuilt, `--goto 185:1:3` walks in through the entrance, through 0xB9 (never entered) to its
+north door, and maps 0xA9 and its neighbours on the way.

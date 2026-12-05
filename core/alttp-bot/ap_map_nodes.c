@@ -283,8 +283,8 @@ ap_screen_add_raw_node(struct ap_screen * screen, struct ap_node * new_node)
 
 // The game's ids for a node: indoors its room and (for chests and key blocks) its slot or (for
 // transitions) its direction; outdoors its overworld area (0x200 px squares, dark world 0x1000 lower).
-static void
-set_game_id(const struct ap_screen * screen, struct ap_node * node) {
+void
+ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node) {
     if (XYINDOORS(screen->tl)) {
         node->game_room = screen->dungeon_room;
     } else {
@@ -374,7 +374,7 @@ ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
         }
     }
 
-    set_game_id(screen, new_node);
+    ap_map_set_game_id(screen, new_node);
     ap_screen_add_raw_node(screen, new_node);
 
     *new_node_p = NONNULL(calloc(1, sizeof **new_node_p));
