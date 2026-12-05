@@ -403,7 +403,7 @@ int WasmBotExportMemory(void) {
 }
 
 // Turn one of the bot's cheats on or off by name (ap_cheat.c: health, bombs, arrows, hammer,
-// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, or all). 0 for an unknown name.
+// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, bigkeys, or all). 0 for an unknown name.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotSetCheat(const char *name, int on) { return ap_cheat_set(name, on != 0) ? 1 : 0; }
 
@@ -454,6 +454,27 @@ int WasmBotSaveState(const char *name) { return BotSave(name) == 0 ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE
 int WasmBotLoadState(const char *name) { return BotLoad(name) == 0 ? 1 : 0; }
+
+// Where Link is and what he carries, one line, for the runner's "[bot] start:" report (a checkpoint
+// is checked by it). Inventory bytes are the save's (0x7EF340 on).
+EMSCRIPTEN_KEEPALIVE
+const char *WasmBotStartLine(void) {
+  static char line[256];
+  static const struct { const char *name; uint16 at; } kItems[] = {
+    { "bow", 0x340 }, { "hookshot", 0x342 }, { "bombs", 0x343 }, { "firerod", 0x345 }, { "icerod", 0x346 },
+    { "lamp", 0x34a }, { "hammer", 0x34b }, { "flute", 0x34c }, { "book", 0x34e }, { "somaria", 0x350 },
+    { "cape", 0x352 }, { "mirror", 0x353 }, { "gloves", 0x354 }, { "boots", 0x355 }, { "flippers", 0x356 },
+    { "moonpearl", 0x357 }, { "sword", 0x359 }, { "shield", 0x35a },
+  };
+  int n = player_is_indoors ? snprintf(line, sizeof line, "room %x", dungeon_room_index)
+                            : snprintf(line, sizeof line, "area %x", overworld_screen_index);
+  n += snprintf(line + n, sizeof line - n, ", Link at %x,%x, hearts %d", link_x_coord, link_y_coord, g_ram[0xf36c] / 8);
+  for (size_t i = 0; i < sizeof kItems / sizeof *kItems && n < (int)sizeof line - 16; i++) {
+    uint8 v = g_ram[0xf000 + kItems[i].at];
+    if (v != 0) n += snprintf(line + n, sizeof line - n, ", %s %d", kItems[i].name, v);
+  }
+  return line;
+}
 
 EMSCRIPTEN_KEEPALIVE
 int WasmBotIsEnabled(void) { return g_bot_enabled ? 1 : 0; }

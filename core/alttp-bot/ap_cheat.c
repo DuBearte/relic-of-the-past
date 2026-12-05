@@ -14,6 +14,7 @@ static const char * const cheat_names[_AP_CHEAT_MAX] = {
     [AP_CHEAT_TELEPORT] = "teleport",
     [AP_CHEAT_INTRO_SKIP] = "intro_skip",
     [AP_CHEAT_SEED_READ] = "seed_read",
+    [AP_CHEAT_BIGKEYS] = "bigkeys",
 };
 
 static bool cheat_on[_AP_CHEAT_MAX] = {
@@ -28,6 +29,7 @@ static bool cheat_on[_AP_CHEAT_MAX] = {
     [AP_CHEAT_TELEPORT] = true,
     [AP_CHEAT_INTRO_SKIP] = true,
     [AP_CHEAT_SEED_READ] = true,
+    [AP_CHEAT_BIGKEYS] = false,  // a test switch: reach rooms behind big-key doors (roadmap 15 tests)
 };
 static unsigned long cheat_count[_AP_CHEAT_MAX];
 

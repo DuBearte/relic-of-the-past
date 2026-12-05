@@ -7,7 +7,9 @@
 #define AP_PAST_FAIL_PENALTY 3000
 // A block puzzle that has to wait for its room to reload goes after the room's other goals.
 #define AP_ROOM_RESET_PENALTY 1000
-#define AP_KILL_PATH_RETRY_FRAMES 60 // a fight keeps trying to path to its enemy this long
+#define AP_KILL_PATH_RETRY_FRAMES 60
+// How long a boss-room fight waits for a boss (or heart container) to show up (roadmap 15, #24).
+#define AP_BOSS_WAIT_FRAMES 600 // a fight keeps trying to path to its enemy this long
 #define AP_PAST_FAIL_MAX_RUNS 3
 // With the seed's placements known (ap_item_seed_active), every goal but a chest holding a needed
 // item is pushed back by AP_SEED_NEEDED_LEAD, and a chest holding junk by AP_SEED_JUNK_PENALTY more.
@@ -841,6 +843,16 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 target = i;
                 LOGB("Targeting sprite #%zu", target);
+                break;
+            }
+            if (target == (size_t)-1 && task->type == TASK_SCRIPT_KILLALL && XYINDOORS(screen->tl)
+                    && ap_room_is_boss_room(screen) && !ap_room_boss_beaten(screen)
+                    && task->state < AP_BOSS_WAIT_FRAMES / 2) {
+                // A boss room whose boss is not beaten yet: the boss may still be on its way in
+                // (Armos Knights come from an overlord), or its heart container is still to be
+                // picked up. Look again every 2 frames for a while.
+                task->timeout = 2;
+                task->state++;
                 break;
             }
             if (target == (size_t)-1) {

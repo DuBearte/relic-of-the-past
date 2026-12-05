@@ -55,6 +55,13 @@ If you change C code in `core/`, rebuild the WASM. New `Wasm*` exports only need
 the `EMSCRIPTEN_KEEPALIVE` tag (which exports them), so there is no `EXPORTED_FUNCTIONS`
 list to maintain in `build.bat`/`Makefile`.
 
+## The ALttP bot
+
+The bot (`core/alttp-bot`) and its headless runner are described in
+[tooling/bot-runner/README.md](tooling/bot-runner/README.md). Before merging any bot PR, rebuild the WASM
+core and run `pnpm bot:check`; paste its output in the PR. A `FAIL` line means a run did worse than its
+baseline: fix it, or explain in the PR why the baseline should drop.
+
 ## Tests
 
 Automated tests are intentionally minimal. Playwright is available as a **tool**, not a committed
