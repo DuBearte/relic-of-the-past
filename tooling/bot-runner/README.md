@@ -236,8 +236,11 @@ run that counts toward a dungeon item may start from one, the final vanilla runs
 ## Brain and hands (roadmap item 9, in progress)
 
 `--brain` lets a TypeScript planner pick the checks (`tooling/bot-runner/brain.mjs`). It reads the
-inventory and done checks through the tracker, routes over the dataset (`findRoute`) from Link's room
-or area, and sends the bot to the cheapest reachable chest it has mapped (`WasmBotGoTo`). The bot's own
+inventory and done checks through the tracker. Which checks are in logic comes from `packages/randomizer`:
+`computePlacementAvailability()` on the vanilla placement (`buildNormalPlacement()`), with small and big
+keys counted as held because the bot opens key doors itself. Candidates are ranked by sphere (from the
+same sweep as the ladder, `placement-spheres.mjs`), then by route length over the dataset (`findRoute`)
+from Link's room or area, and the bot is sent to the first chest it has mapped (`WasmBotGoTo`). The bot's own
 chest, NPC and item goals wait (`WasmBotSetHostPicksChecks`); it only explores on its own when the
 brain has nothing. The gifted hammer, gloves, lamp and hookshot and the seed read-ahead are off
 (turn one back on with `--cheat NAME=on`). Lines starting `[brain]` show each choice.
