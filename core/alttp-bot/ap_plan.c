@@ -1149,7 +1149,9 @@ retry_new_goal:;
             LOGB("Requested goal has no path; recomputed all screen distances");
             goto retry_new_goal;
         } else {
-            LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
+            const char * why = forced == GOAL_SCORE_GT_LIMIT ? "too far"
+                : !ap_req_is_satisfied(&ap_forced_goal->req) ? ap_req_print(&ap_forced_goal->req) : "no path";
+            LOG("Requested goal passed over (%s): " PRIGOAL, why, PRIGOALF(ap_forced_goal));
         }
     }
     ap_active_goal = min_goal;
