@@ -17,6 +17,7 @@
 #include "game_hooks_internal.h"
 #include <stdlib.h>
 #include "../alttp-bot/alttp_public.h"
+#include "../alttp-bot/ap_cheat.h"
 #include "src/load_gfx.h"
 #include "dungeon_item_ids.h"
 
@@ -209,9 +210,11 @@ int WasmBotSetRomFile(const char *path) {
 // Uncle gone from the house (flag 0x10). Uncle's own flag (0x01) stays clear, so he still waits in
 // the secret passage with his item. A follower left from the intro (Zelda's telepathy, 5, or Zelda
 // herself, 1) is dropped. The new state shows from the next area load.
+// Behind the intro_skip cheat switch (ap_cheat.h); off, the bot plays the rainy-night intro.
 static void BotSkipIntro(void) {
-  if (sram_progress_indicator >= 2)
+  if (sram_progress_indicator >= 2 || !ap_cheat_on(AP_CHEAT_INTRO_SKIP))
     return;
+  ap_cheat_count(AP_CHEAT_INTRO_SKIP);
   sram_progress_indicator = 2;
   sram_progress_flags |= 0x10;
   if (follower_indicator == 1 || follower_indicator == 5)
@@ -249,9 +252,23 @@ EMSCRIPTEN_KEEPALIVE
 int WasmBotExportMemory(void) {
   if (!g_bot_initialized || g_bot_frame == 0)
     return 0;
+  ap_cheat_print();
   ap_map_export(AP_MAP_FILE ".tmp");
   ap_stuck_export(AP_STUCK_FILE ".tmp");
   return rename(AP_MAP_FILE ".tmp", AP_MAP_FILE) == 0 && rename(AP_STUCK_FILE ".tmp", AP_STUCK_FILE) == 0 ? 1 : 0;
+}
+
+// Turn one of the bot's cheats on or off by name (ap_cheat.c: health, bombs, arrows, hammer,
+// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, or all). 0 for an unknown name.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotSetCheat(const char *name, int on) { return ap_cheat_set(name, on != 0) ? 1 : 0; }
+
+// One line per cheat: its name, on or off, and how often it changed something this run.
+EMSCRIPTEN_KEEPALIVE
+const char *WasmBotCheatReport(void) {
+  static char report[1024];
+  ap_cheat_report(report, sizeof report);
+  return report;
 }
 
 EMSCRIPTEN_KEEPALIVE

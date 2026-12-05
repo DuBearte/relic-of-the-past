@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ap_stuck.h"
+#include "ap_cheat.h"
 #include "ap_macro.h"
 #include "ap_map.h"
 #include "ap_plan.h"
@@ -198,6 +199,10 @@ spot_walkable(struct xy at, struct xy tl, struct xy br) {
 // Last resort: move Link to the nearest walkable spot, as the bot's other cheats do with RAM.
 static bool
 nudge_link(struct xy link) {
+    if (!ap_cheat_on(AP_CHEAT_TELEPORT)) {
+        LOGB("Unstuck: teleport cheat is off; Link stays at " PRIXY, PRIXYF(link));
+        return false;
+    }
     struct xy tl, br;
     ap_map_bounds(&tl, &br);
     for (int r = 8; r <= AP_UNSTICK_NUDGE_RANGE; r += 4) {
@@ -207,6 +212,7 @@ nudge_link(struct xy link) {
                 if (!spot_walkable(XY(link.x + dx, link.y + dy), tl, br)) continue;
                 *(uint16_t *) (uintptr_t) ap_ram.link_x = CAST16(*ap_ram.link_x + dx);
                 *(uint16_t *) (uintptr_t) ap_ram.link_y = CAST16(*ap_ram.link_y + dy);
+                ap_cheat_count(AP_CHEAT_TELEPORT);
                 LOGB("Unstuck: moved Link by (%d, %d) to a walkable spot", dx, dy);
                 return true;
             }

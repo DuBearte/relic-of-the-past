@@ -1,4 +1,5 @@
 #include "ap_item.h"
+#include "ap_cheat.h"
 #include "ap_map.h"
 #include "ap_snes.h"
 #include "ap_macro.h"
@@ -590,7 +591,7 @@ bool
 ap_item_seed_active(void) {
     static bool logged_active = false;
     int palace;
-    bool active = ap_emu != NULL && ap_emu->seed_chest_item != NULL
+    bool active = ap_cheat_on(AP_CHEAT_SEED_READ) && ap_emu != NULL && ap_emu->seed_chest_item != NULL
         && ap_emu->seed_chest_item(0xFFFF, 0, &palace) >= 0;
     if (active != logged_active) {
         logged_active = active;
@@ -605,6 +606,7 @@ int
 ap_item_seed_value(struct ap_node * node) {
     if (node == NULL || node->type != NODE_CHEST || node->screen == NULL) return AP_SEED_NEUTRAL;
     if (node->screen->dungeon_room == (uint16_t) -1 || node->tile_attr < 0x58) return AP_SEED_NEUTRAL;
+    if (!ap_cheat_on(AP_CHEAT_SEED_READ)) return AP_SEED_NEUTRAL;
     if (ap_emu == NULL || ap_emu->seed_chest_item == NULL) return AP_SEED_NEUTRAL;
     uint16_t room = node->screen->dungeon_room;
     uint8_t slot = node->tile_attr - 0x58;
@@ -625,6 +627,8 @@ ap_item_seed_value(struct ap_node * node) {
             record = item_loc->dungeon < _DUNGEON_MAX && (palace < 0 || palace == (int) item_loc->dungeon);
         }
         if (record) ap_item_loc_set_enum(item_loc, type);
+        // Each chest read ahead counts once (per item it is seen with).
+        ap_cheat_count(AP_CHEAT_SEED_READ);
     }
     return value;
 }
