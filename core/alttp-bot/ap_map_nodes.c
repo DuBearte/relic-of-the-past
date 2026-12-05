@@ -516,10 +516,8 @@ ap_update_map_screen(bool force)
 
     // Once per visit to a screen: a block puzzle between Link and something he can't reach yet.
     static const struct ap_screen * blocks_planned_for = NULL;
-    if (blocks_planned_for != screen) {
+    if (blocks_planned_for != screen && ap_blocks_plan(screen))
         blocks_planned_for = screen;
-        ap_blocks_plan(screen);
-    }
 
     ap_map_screen_update_distances(screen);
 

@@ -1,4 +1,10 @@
 #include "ap_map_internal.h"
+#include "ap_blocks.h"
+
+#define AP_PUSH_FRAMES 64
+#define AP_EXACT_SETTLE_FRAMES 2
+#define AP_EXACT_TAP_PX 4
+#define AP_EXACT_TAP_EVERY 4
 
 int
 ap_set_targets(size_t count)
@@ -345,7 +351,11 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         *joypad |= target.joypad;
         joypad_mask |= target.joypad_mask;
 
-        if (target.exact ? XYEQ(link, target.tl) : XYL1DIST(link, target.tl) <= 1) {
+        // An exact target also wants Link at rest there: still sliding, he would overshoot a pixel
+        // and a block pushed from one pixel off its line does not move.
+        bool reached = target.exact ? XYEQ(link, target.tl) && stationary_link_count >= AP_EXACT_SETTLE_FRAMES
+                                    : XYL1DIST(link, target.tl) <= 1;
+        if (reached) {
             ap_target_count--;
             ap_target_subtimeout = 32;
             continue;
@@ -415,6 +425,10 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
             JOYPAD_SET(DOWN);
             next_xy.y += 8;
         }
+        // Lining up on an exact pixel: close by, tap instead of holding, or Link's walking speed
+        // carries him past it and back again forever.
+        if (target.exact && XYL1DIST(link, target.tl) <= AP_EXACT_TAP_PX && (ap_frame % AP_EXACT_TAP_EVERY) != 0)
+            *joypad &= (uint16_t) ~dir_mask;
     }
 
     uint16_t lift_mask = TILE_ATTR_LFT0;
@@ -609,6 +623,7 @@ array_reverse_test() {
 int
 ap_set_script(const struct ap_script * script) {
     LOG("Setting script: %s", script->name);
+    if (ap_blocks_is_script(script) && !ap_blocks_replan((struct ap_script *) script)) return -1;
     assert(script->type == SCRIPT_SEQUENCE);
     assert(script->sequence != NULL);
     struct xy xy = script->start_tl;
@@ -686,6 +701,10 @@ ap_set_script(const struct ap_script * script) {
     }
     array_reverse(ap_targets, sizeof(*ap_targets), i);
     int timeout = ap_set_targets(i);
+    // A block only moves after Link has leaned on it for 32 frames (push_timer counts 0x20 down).
+    for (const char *s = script->sequence; *s != '\0'; s++)
+        if (*s == 'n' || *s == 's' || *s == 'w' || *s == 'e') timeout += AP_PUSH_FRAMES;
+    ap_target_timeout = timeout;
     ap_target_dst_tl = xy;
     ap_target_dst_br = XYOP1(xy, + 15);
     ap_target_screen = map_screens[XYMAPSCREEN(xy)];

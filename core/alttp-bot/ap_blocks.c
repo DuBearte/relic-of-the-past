@@ -2,6 +2,7 @@
 #include <string.h>
 #include "ap_blocks.h"
 #include "ap_map_internal.h"
+#include "ap_plan.h"
 
 #define BLOCKS_MAX 5          // blocks searched together (5^5 configurations)
 #define GRID_MAX 32           // 16 px cells per side of a room cell (512 px)
@@ -22,6 +23,7 @@ struct blocks_search {
 static const int8_t step_dx[5] = { 0, 0, 0, -1, 1 };   // by DIR_U..DIR_R
 static const int8_t step_dy[5] = { 0, -1, 1, 0, 0 };
 static const char step_char[5] = { 0, '^', 'v', '<', '>' };
+static const uint8_t back_dir[5] = { 0, DIR_D, DIR_U, DIR_R, DIR_L };
 static const char push_char[5] = { 0, 'n', 's', 'w', 'e' };   // ap_set_script: line up, then push
 
 static struct xy
@@ -134,6 +136,12 @@ search(struct blocks_search * q, int start, int * from, uint8_t * move) {
             int next = link + step_dx[dir] + step_dy[dir] * q->w;
             int next_config = config;
             int b = block_at(q, config, next);
+            // The game pushes a block the way Link last moved: he must walk into it, so he either
+            // got here moving that way or can step back and walk in again (add_script).
+            if (b >= 0 && (from[state] < 0 || move[state] % 4 != dir % 4) && !(in_grid(q, link, back_dir[dir]) &&
+                    open_cell(q, config, link + step_dx[back_dir[dir]] + step_dy[back_dir[dir]] * q->w))) {
+                continue;
+            }
             if (b >= 0) {
                 int digit = config;
                 for (int i = 0; i < b; i++) digit /= 5;
@@ -199,21 +207,46 @@ link_start_cell(const struct blocks_search * q, struct xy link) {
     return cy * q->w + cx;
 }
 
-static void
-add_script(struct ap_screen * screen, struct blocks_search * q, int start, int goal, int * from, uint8_t * move) {
+// The pushes as a script sequence (ap_set_script letters) into |script|; false if too long.
+static bool
+fill_script(struct ap_script * script, struct blocks_search * q, int start, int goal, int * from, uint8_t * move) {
     char reversed[SEQUENCE_MAX];
     int len = 0;
-    for (int s = goal; from[s] >= 0 && len < SEQUENCE_MAX - 1; s = from[s])
-        reversed[len++] = move[s] > 4 ? push_char[move[s] - 4] : step_char[move[s]];
-    if (len >= SEQUENCE_MAX - 1) return;
-    struct ap_script * script = NONNULL(calloc(1, sizeof *script));
+    for (int s = goal; from[s] >= 0 && len < SEQUENCE_MAX - 3; s = from[s]) {
+        if (move[s] > 4) {
+            int dir = move[s] - 4;
+            int prev = from[s];
+            bool walked_in = from[prev] >= 0 && move[prev] % 4 == dir % 4;
+            reversed[len++] = push_char[dir];
+            if (!walked_in) {
+                // Step back and walk into the block, so the game sees Link move that way.
+                reversed[len++] = step_char[dir];
+                reversed[len++] = step_char[back_dir[dir]];
+            }
+        } else {
+            reversed[len++] = step_char[move[s]];
+        }
+    }
+    if (len >= SEQUENCE_MAX - 3) return false;
     char * sequence = NONNULL(calloc((size_t) len + 1, 1));
     for (int i = 0; i < len; i++) sequence[i] = reversed[len - 1 - i];
-    script->start_tl = cell_xy(q, start % (q->w * q->h));
-    script->start_item = -1;
+    free((char *) script->sequence);
     script->sequence = sequence;
+    script->start_tl = cell_xy(q, start % (q->w * q->h));
+    return true;
+}
+
+static void
+add_script(struct ap_screen * screen, struct blocks_search * q, int start, int goal, int * from, uint8_t * move) {
+    struct ap_script * script = NONNULL(calloc(1, sizeof *script));
+    if (!fill_script(script, q, start, goal, from, move)) {
+        free(script);
+        return;
+    }
+    script->start_item = -1;
     script->type = SCRIPT_SEQUENCE;
     snprintf(script->name, sizeof script->name, "Push blocks %#x", screen->dungeon_room);
+    const char * sequence = script->sequence;
 
     struct ap_node * node = NONNULL(calloc(1, sizeof *node));
     node->type = NODE_SCRIPT;
@@ -223,6 +256,14 @@ add_script(struct ap_screen * screen, struct blocks_search * q, int start, int g
     snprintf(node->name, sizeof node->name, "Script: %s", script->name);
     LOGB("Block puzzle in room %#x: pushing from " PRIXY " with \"%s\"", screen->dungeon_room, PRIXYF(script->start_tl), sequence);
     ap_screen_add_raw_node(screen, node);
+    ap_plan_interrupt();
+}
+
+bool
+ap_blocks_pending(const struct ap_screen * screen) {
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next)
+        if (node->type == NODE_SCRIPT && ap_blocks_is_script(node->script) && !node->script->spent) return true;
+    return false;
 }
 
 static bool
@@ -232,15 +273,18 @@ has_block_script(struct ap_screen * screen) {
     return false;
 }
 
-void
-ap_blocks_plan(struct ap_screen * screen) {
+// Search from where Link and the blocks are now. With |script| NULL a new script node is added;
+// otherwise |script| is rewritten in place. Returns false when Link isn't on the grid yet; *found
+// tells whether a plan was made.
+static bool
+solve(struct ap_screen * screen, struct ap_script * script, bool * found) {
     static struct blocks_search q;
-    if (ap_emu == NULL || ap_emu->push_blocks == NULL || !XYINDOORS(screen->tl) || has_block_script(screen)) return;
+    *found = false;
     struct xy link = ap_link_xy();
-    if (!XYIN(link, screen->tl, screen->br)) return;
+    if (!XYIN(link, screen->tl, screen->br)) return false;
     memset(&q, 0, sizeof q);
     q.screen = screen;
-    if (!collect_blocks(&q, screen, link)) return;
+    if (!collect_blocks(&q, screen, link)) return true;
     q.w = MIN((screen->br.x - q.origin.x + 1) / 16, GRID_MAX);
     q.h = MIN((screen->br.y - q.origin.y + 1) / 16, GRID_MAX);
     for (int b = 0; b < q.n; b++) q.home[b] = (q.home[b] / GRID_MAX) * q.w + q.home[b] % GRID_MAX;
@@ -249,8 +293,8 @@ ap_blocks_plan(struct ap_screen * screen) {
             q.floor[y][x] = cell_floor(&q, cell_xy(&q, y * q.w + x));
     for (int b = 0; b < q.n; b++) q.floor[q.home[b] / q.w][q.home[b] % q.w] = true;
     int start = link_start_cell(&q, link);
-    if (start < 0 || !q.floor[start / q.w][start % q.w] || block_at(&q, 0, start) >= 0) return;
-    if (!collect_targets(&q, screen, start)) return;
+    if (start < 0 || !q.floor[start / q.w][start % q.w] || block_at(&q, 0, start) >= 0) return false;
+    if (!collect_targets(&q, screen, start)) return true;
     int configs = 1;
     for (int b = 0; b < q.n; b++) configs *= 5;
     size_t states = (size_t) q.w * q.h * configs;
@@ -267,9 +311,34 @@ ap_blocks_plan(struct ap_screen * screen) {
                 if ((all[t]->type == NODE_CHEST) == (pass == 0)) q.targets[q.n_targets++] = all[t];
             if (q.n_targets > 0) goal = search(&q, start, from, move);
         }
-        if (goal >= 0) add_script(screen, &q, start, goal, from, move);
-        else LOG("Block puzzle in room %#x: no pushes reach the %d unreachable nodes", screen->dungeon_room, n_all);
+        if (goal >= 0 && script == NULL) add_script(screen, &q, start, goal, from, move);
+        if (goal >= 0 && script != NULL) fill_script(script, &q, start, goal, from, move);
+        *found = goal >= 0;
+        if (goal < 0) LOG("Block puzzle in room %#x: no pushes reach the %d unreachable nodes", screen->dungeon_room, n_all);
     }
     free(from);
     free(move);
+    return true;
+}
+
+bool
+ap_blocks_plan(struct ap_screen * screen) {
+    if (ap_emu == NULL || ap_emu->push_blocks == NULL || !XYINDOORS(screen->tl) || has_block_script(screen)) return true;
+    bool found;
+    return solve(screen, NULL, &found);
+}
+
+bool
+ap_blocks_is_script(const struct ap_script * script) {
+    return strncmp(script->name, "Push blocks", 11) == 0;
+}
+
+bool
+ap_blocks_replan(struct ap_script * script) {
+    struct xy link = ap_link_xy();
+    struct ap_screen * screen = map_screens[XYMAPSCREEN(link)];
+    bool found = false;
+    if (screen != NULL && ap_emu != NULL && ap_emu->push_blocks != NULL) solve(screen, script, &found);
+    if (found) LOGB("Block puzzle replanned from " PRIXY ": \"%s\"", PRIXYF(script->start_tl), script->sequence);
+    return found;
 }

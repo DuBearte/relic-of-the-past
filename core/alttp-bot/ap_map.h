@@ -166,6 +166,7 @@ struct ap_script {
         SCRIPT_KILLDROPS,
     } type;
     char name[32];
+    bool spent;   // a block puzzle script that has run (ap_blocks.c): its targets may be tried again
 };
 
 struct xy

@@ -1,4 +1,5 @@
 #include "ap_plan.h"
+#include "ap_blocks.h"
 #include "ap_stuck.h"
 
 #define AP_PATH_MAX_STEPS 1024
@@ -1049,6 +1050,10 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         }
         break;
     case GOAL_CHEST:;
+        // Walking at it now would only bump the blocks the puzzle script is about to push.
+        if (ap_blocks_pending(goal->node->screen)) {
+            return GOAL_SCORE_UNSATISFIABLE;
+        }
         uint8_t attr = goal->node->tile_attr;
         assert(attr >= 0x58 && attr <= 0x5D);
         assert(goal->node->screen->dungeon_room != (uint16_t) -1);
@@ -1141,6 +1146,7 @@ ap_goal_complete(struct ap_goal * goal)
     case GOAL_CHEST:
     case GOAL_NPC:
     case GOAL_SCRIPT:
+        ((struct ap_script *) goal->node->script)->spent = true;
         //LL_EXTRACT(goal->node->node_parent, goal->node);
         //free(goal->node);
         break;
@@ -1710,6 +1716,17 @@ ap_plan_goto_cancel(void) {
     if (ap_forced_goal == NULL) return;
     LOGB("Host gave up on " PRIGOAL, PRIGOALF(ap_forced_goal));
     ap_forced_goal = NULL;
+    struct ap_task * task;
+    while ((task = LL_PEEK(ap_task_list)) != NULL)
+        free(LL_POP(ap_task_list));
+    ap_active_goal = NULL;
+    ap_new_goals = true;
+}
+
+// Drop the goal being worked on without counting it as failed, so the planner picks again (a new
+// script node, such as a block puzzle, can make the current walk pointless).
+void
+ap_plan_interrupt(void) {
     struct ap_task * task;
     while ((task = LL_PEEK(ap_task_list)) != NULL)
         free(LL_POP(ap_task_list));
