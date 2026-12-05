@@ -52,6 +52,216 @@ ap_enemy_near(struct xy link, int px)
     return false;
 }
 
+#define AP_DEFEND 1 // 0 turns the fight reflex off (for comparisons)
+#define AP_DEFEND_PX 36 // an enemy this close to Link's box gets faced and struck
+
+#define AP_DEFEND_GIVE_UP_FRAMES 240  // no damage to it in this long: it can't be hurt (yet)
+#define AP_TROOPER_RUSH_PX 72
+#define AP_DEFEND_IGNORE_FRAMES 600   // then leave that slot alone this long
+
+static uint32_t ap_defend_ignore_until[N_SPRITES];
+
+// The closest sword-vulnerable enemy within AP_DEFEND_PX, or -1. Bow-only enemies and harmless
+// sprites are left alone.
+static int
+ap_enemy_to_strike(struct xy link)
+{
+    int best = -1;
+    uint32_t best_dist = UINT32_MAX;
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
+        if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
+        if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
+        if (ap_frame < ap_defend_ignore_until[i]) continue;
+        uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
+        // A ball-and-chain trooper is rushed while its ball is reeled in: it hits from beyond reach.
+        uint32_t reach = ap_sprites[i].type == 0x6A && ap_sprites[i].ai_state < 2 ? AP_TROOPER_RUSH_PX : AP_DEFEND_PX;
+        if (dist <= reach && dist < best_dist) {
+            best_dist = dist;
+            best = (int) i;
+        }
+    }
+    return best;
+}
+
+// Fight an enemy that came within reach instead of walking on and taking its hit (roadmap 11,
+// #20): line up with it, close in, face it and swing. Stay on it while it lives and stays within
+// AP_ENGAGE_PX (a sword hit knocks it back out of reach), then let the walk resume.
+#define AP_ENGAGE_PX 48
+#define AP_HOLD_PX 32    // along the facing axis: closer than this, hold and let it come
+#define AP_AXIS_SLACK_PX 8 // see ap_defend
+#define AP_SWING_PX 36   // along the facing axis: start the swing (the blade takes a few frames)
+#define AP_SPRITE_BALL_N_CHAIN 0x6A
+#define AP_BALL_N_CHAIN_SWINGING 2 // its AI state: 2 swings the ball, 3 throws it
+#define AP_BALL_REACH_PX 84
+#define AP_BALL_HUG_PX 16
+#define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
+#define AP_SPIN 0 // the spin attack: off, holding B to charge it cost far more hits than it saved (bot:check)
+#define AP_DODGE 1
+#define AP_SPIN_CHARGED 48 // the game's spin charge (0x79) that releases a spin attack
+#define AP_SPIN_REACH_PX 12 // the spin's box reaches about 14 px past Link's own box
+
+static bool
+ap_enemy_engageable(int i, struct xy link)
+{
+    if (i < 0 || ap_sprites[i].type == 0 || !ap_sprites[i].active) return false;
+    if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) return false;
+    if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) return false;
+    uint32_t reach = ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? AP_BALL_REACH_PX + 8 : AP_ENGAGE_PX;
+    return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= reach;
+}
+
+// A ball-and-chain trooper swinging or throwing its ball within reach: step straight away from it
+// until the ball is reeled in. Its ball hits for a full heart well beyond sword range.
+static bool
+ap_dodge_ball(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_BALL_N_CHAIN || e->ai_state < AP_BALL_N_CHAIN_SWINGING) continue;
+        int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
+        int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
+        if (abs(dx) + abs(dy) > AP_BALL_REACH_PX) continue;
+        if (XYL1BOXDIST(link, e->tl, e->br) <= AP_BALL_HUG_PX) continue; // inside the ball's circle: keep fighting
+        ap_joypad_setdir(joypad, 0);
+        if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
+        else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
+        JOYPAD_CLEAR(B);
+        return true;
+    }
+    return false;
+}
+
+static bool
+ap_defend(uint16_t * joypad, struct xy link)
+{
+    static int engaged = -1;
+    if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF) return false;
+    if (AP_DODGE && ap_dodge_ball(joypad, link)) return true;
+    // Keep on the enemy being fought, unless another one is clearly closer (it would hit first).
+    int nearest = ap_enemy_to_strike(link);
+    bool keep = ap_enemy_engageable(engaged, link);
+    if (keep && nearest >= 0 && nearest != engaged
+            && XYL1BOXDIST(link, ap_sprites[nearest].tl, ap_sprites[nearest].br) + 8
+               < XYL1BOXDIST(link, ap_sprites[engaged].tl, ap_sprites[engaged].br)) {
+        keep = false;
+    }
+    static uint32_t hurt_at;
+    static int8_t last_hp;
+    if (keep && ap_sprites[engaged].hp != last_hp) {
+        last_hp = ap_sprites[engaged].hp;
+        hurt_at = ap_frame;
+    }
+    if (keep && ap_frame - hurt_at > AP_DEFEND_GIVE_UP_FRAMES && ap_sprites[engaged].type != AP_SPRITE_BALL_N_CHAIN) {
+        LOG("Sprite #%d (type %#x) takes no damage; leaving it alone", engaged, ap_sprites[engaged].type);
+        ap_defend_ignore_until[engaged] = ap_frame + AP_DEFEND_IGNORE_FRAMES;
+        keep = false;
+        nearest = ap_enemy_to_strike(link);
+    }
+    if (!keep) {
+        engaged = nearest;
+        if (engaged < 0) return false;
+        last_hp = ap_sprites[engaged].hp;
+        hurt_at = ap_frame;
+        LOG("Fighting sprite #%d (type %#x)", engaged, ap_sprites[engaged].type);
+    }
+    struct ap_sprite * e = &ap_sprites[engaged];
+    int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
+    int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
+    // Keep the axis Link already faces unless the other one is clearly longer: turning back and
+    // forth on a diagonal approach leaves him facing neither way when it arrives.
+    bool facing_horizontal = *ap_ram.link_direction >= 4;
+    bool horizontal = facing_horizontal ? abs(dx) + AP_AXIS_SLACK_PX >= abs(dy) : abs(dx) > abs(dy) + AP_AXIS_SLACK_PX;
+    int along = horizontal ? dx : dy;
+    int across = horizontal ? dy : dx;
+    uint8_t toward = horizontal ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
+    uint8_t facing_needed = (uint8_t[]) { 0, 0, 2, 4, 6 }[toward];
+
+    ap_joypad_setdir(joypad, 0);
+    if (*ap_ram.link_direction != facing_needed || abs(along) > AP_HOLD_PX) ap_joypad_setdir(joypad, toward);
+    if (abs(across) > AP_ALIGN_PX) {
+        if (horizontal) *joypad |= across < 0 ? SNES_MASK(UP) : SNES_MASK(DOWN);
+        else *joypad |= across < 0 ? SNES_MASK(LEFT) : SNES_MASK(RIGHT);
+    }
+    // Guards parry a swing that meets their own sword, but not a spin attack: charge it on the
+    // way in (hold B) and let go once the enemy is inside the spin's reach.
+    if (AP_SPIN && *ap_ram.inventory_sword >= 1) {
+        bool charged = *ap_ram.link_spin_charge >= AP_SPIN_CHARGED;
+        bool in_reach = false;
+        for (int i = 0; i < N_SPRITES && !in_reach; i++) {
+            in_reach = ap_enemy_engageable(i, link) && XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br)
+                <= AP_SPIN_REACH_PX + (ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? 4 : 0);
+        }
+        if (charged && in_reach) JOYPAD_CLEAR(B);
+        else if (*ap_ram.link_swordstate != 0 || *ap_ram.link_direction == facing_needed) JOYPAD_SET(B);
+        else JOYPAD_CLEAR(B);
+        bool rush = e->type == AP_SPRITE_BALL_N_CHAIN && e->ai_state < AP_BALL_N_CHAIN_SWINGING;
+        if ((charged || rush) && !in_reach && abs(along) <= AP_HOLD_PX) ap_joypad_setdir(joypad, toward);
+        return true;
+    }
+    // Swing only when facing it: a swing locks Link's facing until it ends, so mashing B while
+    // turned away keeps him swinging at nothing.
+    if (*ap_ram.link_direction == facing_needed && abs(along) <= AP_SWING_PX) JOYPAD_MASH(B, 0x08);
+    else JOYPAD_CLEAR(B);
+    return true;
+}
+
+// Health care (roadmap 12, #21): while Link is hurt, walk straight to a heart or fairy dropped
+// close by before going on. A pickup that can't be reached that way is left alone for a while.
+#define AP_SPRITE_HEART 0xD8
+#define AP_SPRITE_FAIRY 0xE3
+#define AP_PICKUP_PX 80
+#define AP_PICKUP_GIVE_UP_FRAMES 150
+#define AP_PICKUP_IGNORE_FRAMES 900
+
+static uint32_t ap_pickup_ignore_until[N_SPRITES];
+
+static bool
+ap_grab_pickup(uint16_t * joypad, struct xy link)
+{
+    static int chasing = -1;
+    static uint32_t chase_from;
+    if (*ap_ram.health_current >= *ap_ram.health_capacity) {
+        chasing = -1;
+        return false;
+    }
+    int best = -1;
+    uint32_t best_dist = UINT32_MAX;
+    for (int i = 0; i < N_SPRITES; i++) {
+        struct ap_sprite * p = &ap_sprites[i];
+        if (!p->active || (p->type != AP_SPRITE_HEART && p->type != AP_SPRITE_FAIRY)) continue;
+        if (ap_frame < ap_pickup_ignore_until[i]) continue;
+        uint32_t dist = XYL1BOXDIST(link, p->tl, p->br);
+        if (dist <= AP_PICKUP_PX && dist < best_dist) {
+            best_dist = dist;
+            best = i;
+        }
+    }
+    if (best < 0) {
+        chasing = -1;
+        return false;
+    }
+    if (best != chasing) {
+        chasing = best;
+        chase_from = ap_frame;
+        LOG("Picking up sprite #%d (type %#x), %u px away", best, ap_sprites[best].type, best_dist);
+    } else if (ap_frame - chase_from > AP_PICKUP_GIVE_UP_FRAMES) {
+        LOG("Can't reach sprite #%d (type %#x); leaving it", best, ap_sprites[best].type);
+        ap_pickup_ignore_until[best] = ap_frame + AP_PICKUP_IGNORE_FRAMES;
+        chasing = -1;
+        return false;
+    }
+    struct ap_sprite * p = &ap_sprites[best];
+    int dx = (int) ((p->tl.x + p->br.x) / 2) - (int) (link.x + 8);
+    int dy = (int) ((p->tl.y + p->br.y) / 2) - (int) (link.y + 12);
+    ap_joypad_setdir(joypad, 0);
+    if (abs(dx) > 2) *joypad |= dx < 0 ? SNES_MASK(LEFT) : SNES_MASK(RIGHT);
+    if (abs(dy) > 2) *joypad |= dy < 0 ? SNES_MASK(UP) : SNES_MASK(DOWN);
+    JOYPAD_CLEAR(B);
+    return true;
+}
+
 int
 ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
 {
@@ -250,6 +460,22 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
     else if (link.y < target.y && (ap_link_tile_attr(XYOP2(link, +, XY(0, 8))) & tile_mask))
         JOYPAD_SET(DOWN);
     */
+
+    // At half health or less a heart close by comes before the fight.
+    if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0
+            && *ap_ram.health_current * 2 <= *ap_ram.health_capacity && ap_grab_pickup(joypad, link)) {
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
+    if (AP_DEFEND && !on_stairs && !*ap_ram.carrying_bit7 && (joypad_mask & SNES_MASK(B)) == 0 && ap_defend(joypad, link)) {
+        // A fight is not being stuck, and does not use up the walk's time.
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
+    if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0 && ap_grab_pickup(joypad, link)) {
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
 
     uint8_t d = (*ap_ram.link_direction / 2) + 1;
     struct xy sword_up = XYOP1(dir_dxy[d], * 16 + 8);

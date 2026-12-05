@@ -142,6 +142,7 @@ ap_sprites_update() {
         sprite->subtype = ap_ram.sprite_subtype1[i] | (ap_ram.sprite_subtype2[i] << 8);
         sprite->interaction = ap_ram.sprite_interaction[i];
         sprite->hp = ap_ram.sprite_hp[i];
+        sprite->ai_state = ap_ram.sprite_ai_state[i];
         sprite->drop = ap_ram.sprite_drop[i] == 0x03 ? 0 : ap_ram.sprite_drop[i];
 
         sprite->attrs = ap_sprite_attrs_for_type(sprite->type, sprite->subtype, *ap_ram.dungeon_room);
@@ -183,6 +184,13 @@ ap_sprites_update() {
                     sprite->active = sprite->state != 0;
                 }
                 break;
+        }
+
+        // A guard's probe: an invisible, harmless type 0x41 sprite (sprite_C = the guard's slot + 1)
+        // that flies off to look for Link. Not an enemy to fight or steer around.
+        if (sprite->type == 0x41 && ap_ram.sprite_c[i] != 0) {
+            sprite->active = false;
+            sprite->attrs = 0;
         }
 
         sprite->hitbox_tl = XY(ap_ram.sprite_x_lo[i], ap_ram.sprite_y_lo[i]);
