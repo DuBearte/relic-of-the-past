@@ -38,6 +38,7 @@
     "bot:run": "node tooling/bot-runner/run-bot.mjs",
     "bot:route": "node tooling/bot-runner/route.mjs",
     "bot:checkpoints": "node tooling/bot-runner/checkpoints.mjs",
+    "bot:check": "node tooling/bot-runner/check.mjs",
     "prebuild": "pnpm run ensure-wasm && pnpm run ensure-apworld",
     "prebuild:web": "pnpm run ensure-apworld",
     "build": "pnpm --filter ./apps/desktop package",
