@@ -1028,6 +1028,7 @@ static volatile bool save_local_state = false;
 #define AP_HOOK_MIN_CELLS 2     // target at least this many tiles past the hook's first tile
 #define AP_HOOK_MAX_CELLS 14    // and at most this many (the game reaches ~16)
 #define AP_HOOK_COST 512        // extra path cost of a hop over walking the same distance
+#define AP_LEDGE_EDGE_COST 4000 // extra cost of standing right above a down-facing ledge (see ap_pathfind_local)
 
 static struct ap_hook_failure {
     struct xy from;
@@ -1382,6 +1383,14 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 //state[y-2][x-0].ledge |= ledge_mask;
                 //state[y-2][x-1].ledge |= ledge_mask;
                 //state[y-2][x-2].ledge |= ledge_mask;
+                // Down-facing ledges (0x29 down, 0x2D down-left, 0x2F down-right): the game checks for a
+                // ledge a little below Link's 16 px body, so standing one row above the ledge and pressing
+                // down (even to fix a 1 px drift) jumps him off. That dropped Link off the Library Yard
+                // ramp over and over (#2). Make that row expensive so paths keep a tile of clearance.
+                if ((raw_tile == 0x29 || raw_tile == 0x2D || raw_tile == 0x2F) && y >= 2 && x >= 1) {
+                    state[y-2][x-1].cost += AP_LEDGE_EDGE_COST;
+                    state[y-2][x-0].cost += AP_LEDGE_EDGE_COST;
+                }
                 // There's something particuarly thorny about 0x2D ledges (LD)
                 if (raw_tile == 0x2D) {
                     state[y][x+1].cost += cost;
