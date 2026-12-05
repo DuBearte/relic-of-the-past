@@ -1,6 +1,7 @@
 /* @layer tooling-scripts @kind logic */
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { loadRandomizer, sphereIndex, sweepSpheres } from './placement-spheres.mjs';
 
 const NODE_CHEST = 2;
 const NODE_TRANSITION = 3;
@@ -29,7 +30,9 @@ const loadBrain = async (root) => {
     load('packages/game-data/src/index.ts'),
   ]);
   const crossings = await load('packages/navigation/src/route-query/edge-crossing-runs.ts');
-  return { server, route, flags, inventory, data, crossings };
+  const randomizer = await loadRandomizer((path) => server.ssrLoadModule(path));
+  const { placement, spheres } = sweepSpheres(randomizer);
+  return { server, route, flags, inventory, data, crossings, logic: { ...randomizer, vanilla: placement, sphereOf: sphereIndex(spheres), keyRing: [...randomizer.smallKeys.fullKeyRing(), ...randomizer.bigKeys.BIG_KEY_ITEMS] } };
 };
 
 const whereRef = (where) => ((where & INDOORS) !== 0 ? `room:${where & 0xffff}` : `ow:${where & 0xff}`);
@@ -70,15 +73,25 @@ const readState = (brain, mod, call) => {
   return { items: [...inv], done, from: whereRef(call('WasmBotWhere')) };
 };
 
-const allowed = (brain, state, check) => !check.requirements || brain.data.evaluateRequirement(check.requirements, new Set(state.items), state.done);
+const DARK_ROOMS_NEED_LIGHT = true;
+
+const availableChecks = ({ logic }, state) => {
+  const doneLocations = new Set([...state.done].map((id) => logic.model.locationKeyOfCheck(id)).filter(Boolean));
+  const held = [...state.items, ...logic.keyRing];
+  const open = logic.placement.computePlacementAvailability(logic.vanilla, doneLocations, DARK_ROOMS_NEED_LIGHT, held, state.done);
+  return new Map([...open].map((key) => [logic.model.checkIdOfLocation(key) ?? key, logic.sphereOf.get(key) ?? Infinity]));
+};
 
 const UNROUTED_COST = 1000;
 
-const candidates = (brain, state, skipped) => chestChecks(brain.data)
-  .filter((c) => !state.done.has(c.id) && !skipped(c.id) && allowed(brain, state, c))
-  .map((c) => ({ check: c, answer: routeTo(brain.route, state.from, c, state.items) }))
-  .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
-  .sort((a, b) => a.cost - b.cost);
+const candidates = (brain, state, skipped) => {
+  const open = availableChecks(brain, state);
+  return chestChecks(brain.data)
+    .filter((c) => open.has(c.id) && !state.done.has(c.id) && !skipped(c.id))
+    .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state.from, c, state.items) }))
+    .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
+    .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
+};
 
 const DIR_NAMES = ['', 'U', 'D', 'L', 'R'];
 

@@ -3,11 +3,11 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { loadRandomizer, sweepSpheres } from './placement-spheres.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const OUT = join(here, 'ladder.data.mjs');
-const RANDOMIZER = '/packages/randomizer/src';
 
 const PENDANTS = 0x374;
 const CRYSTALS = 0x37a;
@@ -70,51 +70,6 @@ const FINAL_RUNGS = [
   { name: 'credits', check: 'check-351', any: [{ ram: MODULE, equals: CREDITS }] },
 ];
 
-const loadRandomizer = async () => {
-  const server = await createServer({
-    root, configFile: false, logLevel: 'error', appType: 'custom',
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  const load = (path) => server.ssrLoadModule(`${RANDOMIZER}/${path}`);
-  const [placement, model, fromPlacement, gates, smallKeys, world] = await Promise.all([
-    load('public-api/placement/index.ts'),
-    load('public-api/world-model/index.ts'),
-    load('placement-availability/world-from-placement.ts'),
-    load('world/events/event-gates/event-gates.constants.ts'),
-    load('world/small-keys/index.ts'),
-    load('world/rules/collect/index.ts'),
-  ]);
-  return { server, placement, model, fromPlacement, gates, smallKeys, world };
-};
-
-const reachableEvents = (world, state) => [...world.eventsByKey.values()]
-  .filter((event) => !state.has(event.key) && state.canReachRegion(event.region))
-  .filter((event) => { const rule = world.getEventRule(event.key); return rule === undefined || rule(state); })
-  .map((event) => event.key);
-
-const openActs = (r, state) => [...r.gates.GATE_BY_CHECK]
-  .filter(([id, gate]) => !state.has(id) && (!gate.precondition || gate.precondition(state)))
-  .map(([id]) => id);
-
-const sweep = (r) => {
-  const placed = r.placement.buildNormalPlacement();
-  const world = r.fromPlacement.worldFromPlacement(placed, true, undefined);
-  const state = r.model.createCollectionState(world);
-  for (const key of r.smallKeys.fullKeyRing()) state.collect(key);
-  const collected = new Set();
-  const spheres = [];
-  for (;;) {
-    const batch = [...world.locationsByKey.keys()].filter((key) => !collected.has(key) && r.world.canCollectLocation(state, key));
-    const events = [...reachableEvents(world, state), ...openActs(r, state)];
-    if (batch.length === 0 && events.length === 0) break;
-    spheres.push({ locations: batch, events: events.filter((e) => e in EVENT_RUNGS) });
-    for (const key of batch) { collected.add(key); state.collect(world.placedItems.get(key)); }
-    for (const event of events) state.collect(event);
-  }
-  return { world, spheres };
-};
-
 const REPEATING_ITEM = 'Progressive Sword';
 
 const itemRung = (r, world, seen, check) => {
@@ -157,11 +112,17 @@ export { LADDER };
 `;
 
 const main = async () => {
-  const r = await loadRandomizer();
-  const rungs = rungsOf(r, sweep(r));
+  const server = await createServer({
+    root, configFile: false, logLevel: 'error', appType: 'custom',
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  const r = await loadRandomizer((path) => server.ssrLoadModule(path));
+  const { world, spheres } = sweepSpheres(r);
+  const rungs = rungsOf(r, { world, spheres: spheres.map((sphere) => ({ ...sphere, events: sphere.events.filter((e) => e in EVENT_RUNGS) })) });
   writeFileSync(OUT, render(rungs));
   console.log(`wrote ${rungs.length} rungs to ${OUT}`);
-  await r.server.close();
+  await server.close();
 };
 
 main().then(() => process.exit(0), (e) => { console.error(`ladder-gen: ${e.stack}`); process.exit(1); });
