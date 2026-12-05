@@ -443,6 +443,16 @@ int WasmBotGoTo(int room, int index, int node_type) {
 EMSCRIPTEN_KEEPALIVE
 void WasmBotSetHostPicksChecks(int on) { ap_plan_host_picks_checks = on != 0; }
 
+// WasmBotGoTo for a transition, choosing the one closest to map coordinate |near| along its edge.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotGoToNear(int room, int index, int node_type, int near) {
+  return g_bot_initialized && ap_plan_goto_near((uint16_t)room, (uint8_t)index, (uint8_t)node_type, near) == 0 ? 1 : 0;
+}
+
+// Stop working on the node asked for with WasmBotGoTo.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotGoToCancel(void) { ap_plan_goto_cancel(); }
+
 // 1 while the node asked for with WasmBotGoTo is still being worked on.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotGoToActive(void) { return ap_plan_goto_active() ? 1 : 0; }

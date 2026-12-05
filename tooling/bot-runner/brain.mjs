@@ -10,6 +10,8 @@ const DIR = { U: 1, D: 2, L: 3, R: 4 };
 const TRACKER_QUERIES = 1024;
 const INDOORS = 0x10000;
 const GIVE_UP_AFTER_CHUNKS = 15;
+const RETRY_AFTER_CHUNKS = 40;
+const EXPLORE_AFTER_GIVING_UP = 10;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
 
 const loadBrain = async (root) => {
@@ -25,7 +27,8 @@ const loadBrain = async (root) => {
     load('packages/navigation/src/tracker/inventory/index.ts'),
     load('packages/game-data/src/index.ts'),
   ]);
-  return { server, route, flags, inventory, data };
+  const crossings = await load('packages/navigation/src/route-query/edge-crossing-runs.ts');
+  return { server, route, flags, inventory, data, crossings };
 };
 
 const whereRef = (where) => ((where & INDOORS) !== 0 ? `room:${where & 0xffff}` : `ow:${where & 0xff}`);
@@ -68,20 +71,38 @@ const readState = (brain, mod, call) => {
 
 const allowed = (brain, state, check) => !check.requirements || brain.data.evaluateRequirement(check.requirements, new Set(state.items), state.done);
 
-const candidates = (brain, state, skip) => chestChecks(brain.data)
-  .filter((c) => !state.done.has(c.id) && !skip.has(c.id) && allowed(brain, state, c))
+const UNROUTED_COST = 1000;
+
+const candidates = (brain, state, skipped) => chestChecks(brain.data)
+  .filter((c) => !state.done.has(c.id) && !skipped(c.id) && allowed(brain, state, c))
   .map((c) => ({ check: c, answer: routeTo(brain.route, state.from, c, state.items) }))
-  .filter((c) => c.answer !== null)
-  .map((c) => ({ ...c, cost: c.answer.steps.length }))
+  .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
   .sort((a, b) => a.cost - b.cost);
 
 const DIR_NAMES = ['', 'U', 'D', 'L', 'R'];
 
-const crossingOf = (step, from, to) => {
-  const entrance = step.connectionId && step.entranceId;
-  if (entrance !== undefined && entrance !== null && from !== undefined && (from & GAME_ROOM_OW) !== 0) return { index: entrance, type: GOTO_ENTRANCE, label: `entrance ${entrance.toString(16)}` };
+const CELL_PX = 0x200;
+const DARK_WORLD_Y = 0x1000;
+const TILE_PX = 8;
+
+const cellOrigin = (cell) => ({ x: (cell & 7) * CELL_PX, y: ((cell >> 3) & 7) * CELL_PX + (cell >= 0x40 ? DARK_WORLD_Y : 0) });
+
+const crossingNear = (brain, from, to, dir) => {
+  const runs = brain.crossings.edgeCrossingRuns(from & 0x7f, to & 0x7f);
+  const run = runs?.find(([, , requirement]) => requirement === '') ?? runs?.[0];
+  if (!run) return -1;
+  const mid = Math.floor((run[0] + run[1]) / 2) * TILE_PX + TILE_PX / 2;
+  const origin = cellOrigin(from & 0x7f);
+  return dir === DIR.U || dir === DIR.D ? origin.x + mid : origin.y + mid;
+};
+
+const crossingOf = (brain, step, from, to) => {
+  const entrance = step.entranceId;
+  if (entrance !== undefined && entrance !== null && from !== undefined && (from & GAME_ROOM_OW) !== 0) return { index: entrance, type: GOTO_ENTRANCE, near: -1, label: `entrance ${entrance.toString(16)}` };
   const dir = dirBetween(from, to);
-  return dir === undefined ? undefined : { index: dir, type: NODE_TRANSITION, label: `going ${DIR_NAMES[dir]}` };
+  if (dir === undefined) return undefined;
+  const near = (from & GAME_ROOM_OW) !== 0 ? crossingNear(brain, from, to, dir) : -1;
+  return { index: dir, type: NODE_TRANSITION, near, label: `going ${DIR_NAMES[dir]}${near >= 0 ? ` near ${near.toString(16)}` : ''}` };
 };
 
 const steerToward = (brain, call, answer, blocked) => {
@@ -89,56 +110,85 @@ const steerToward = (brain, call, answer, blocked) => {
   const screens = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.from)));
   const next = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.to)));
   for (let i = answer.steps.length - 1; i >= 0; i--) {
-    const hop = crossingOf(answer.steps[i], screens[i], next[i]);
+    const hop = crossingOf(brain, answer.steps[i], screens[i], next[i]);
     if (hop === undefined || blocked.has(`${screens[i]}:${hop.label}`)) continue;
-    if (call('WasmBotGoTo', screens[i], hop.index, hop.type) === 1) return { room: screens[i], label: hop.label };
+    if (call('WasmBotGoToNear', screens[i], hop.index, hop.type, hop.near) === 1) return { room: screens[i], label: hop.label };
+  }
+  return null;
+};
+
+const createBackoff = () => {
+  const entries = new Map();
+  let clock = 0;
+  let resumeAt = 0;
+  return {
+    tick: () => { clock++; },
+    ready: () => clock >= resumeAt,
+    skipped: (id) => {
+      const entry = entries.get(id);
+      return entry !== undefined && clock < entry.at + RETRY_AFTER_CHUNKS * 2 ** (entry.fails - 1);
+    },
+    fail: (id) => {
+      entries.set(id, { at: clock, fails: (entries.get(id)?.fails ?? 0) + 1 });
+      resumeAt = clock + EXPLORE_AFTER_GIVING_UP;
+    },
+  };
+};
+
+const goToChest = (call, log, options) => {
+  for (const { check, cost } of options) {
+    const { roomId, chestIndex } = check.gameId;
+    if (call('WasmBotGoTo', roomId, chestIndex, NODE_CHEST) !== 1) continue;
+    const away = cost === UNROUTED_COST ? 'on the bot\'s map, no dataset route' : `${cost} screens away`;
+    log(`[brain] going to ${check.name} (room ${roomId.toString(16)} chest ${chestIndex}), ${away}`);
+    return check;
+  }
+  return null;
+};
+
+const steer = ({ brain, call, log, blocked }, options) => {
+  for (const { check, answer } of options) {
+    if (answer === null) continue;
+    const toward = steerToward(brain, call, answer, blocked);
+    if (!toward) continue;
+    log(`[brain] heading for ${check.name}: through ${toward.room.toString(16)}, ${toward.label}`);
+    return { ...check, steering: `${toward.room}:${toward.label}` };
   }
   return null;
 };
 
 const createChooser = (brain, mod, call, log) => {
-  const skip = new Set();
+  const backoff = createBackoff();
   const blocked = new Set();
   let current = null;
   let chunks = 0;
   let idleSaid = false;
-  const steer = (options) => {
-    for (const { check, answer } of options) {
-      const toward = steerToward(brain, call, answer, blocked);
-      if (!toward) continue;
-      log(`[brain] heading for ${check.name}: through ${toward.room.toString(16)}, ${toward.label}`);
-      current = { ...check, steering: `${toward.room}:${toward.label}` };
-      chunks = 0;
-      return true;
-    }
-    return false;
-  };
   const pick = () => {
     const state = readState(brain, mod, call);
-    const options = candidates(brain, state, skip);
-    for (const { check, cost } of options) {
-      const { roomId, chestIndex } = check.gameId;
-      if (call('WasmBotGoTo', roomId, chestIndex, NODE_CHEST) !== 1) { skip.add(check.id); continue; }
-      log(`[brain] going to ${check.name} (room ${roomId.toString(16)} chest ${chestIndex}), ${cost} screens away`);
-      current = check;
-      chunks = 0;
-      idleSaid = false;
-      return;
+    const options = candidates(brain, state, backoff.skipped);
+    current = goToChest(call, log, options) ?? steer({ brain, call, log, blocked }, options);
+    chunks = 0;
+    if (current) idleSaid = false;
+    else if (!idleSaid) log(`[brain] nothing to go for from ${state.from} (${options.length} unopened chests); the bot explores on its own`);
+    if (!current) idleSaid = true;
+  };
+  const settle = () => {
+    if (call('WasmBotGoToActive') === 1) {
+      if (++chunks < GIVE_UP_AFTER_CHUNKS) return false;
+      log(`[brain] giving up on ${current.name}`);
+      call('WasmBotGoToCancel');
+      if (current.steering) blocked.add(current.steering);
+      backoff.fail(current.id);
+      return true;
     }
-    if (steer(options)) return;
-    current = null;
-    if (!idleSaid) log('[brain] no reachable chest the bot has mapped; the bot explores on its own');
-    idleSaid = true;
+    if (!current.steering && !readState(brain, mod, call).done.has(current.id)) backoff.fail(current.id);
+    return true;
   };
   const tick = () => {
-    if (current && call('WasmBotGoToActive') === 1) {
-      chunks++;
-      if (chunks < GIVE_UP_AFTER_CHUNKS) return;
-      log(`[brain] giving up on ${current.name}`);
-      if (current.steering) blocked.add(current.steering);
-      else skip.add(current.id);
-    }
-    pick();
+    backoff.tick();
+    if (current && !settle()) return;
+    current = null;
+    if (backoff.ready()) pick();
   };
   return { tick };
 };

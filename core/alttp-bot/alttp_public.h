@@ -65,8 +65,12 @@ void ap_map_prebuild_here(void);
 extern bool ap_map_prebuild_enabled;
 // in ap_plan.c: go to the map node with these game ids (ap_map.h); 0, or -1 if the map lacks it
 int ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type);
+// The same, picking among matching transitions the one closest to map coordinate |near| along its edge
+int ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near);
 // in ap_plan.c: the host picks every check (ap_plan_goto); the bot's own check goals wait
 extern bool ap_plan_host_picks_checks;
+// in ap_plan.c: stop working on the node asked for with ap_plan_goto
+void ap_plan_goto_cancel(void);
 // in ap_plan.c: true while the node asked for with ap_plan_goto is not yet reached or given up
 bool ap_plan_goto_active(void);
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included

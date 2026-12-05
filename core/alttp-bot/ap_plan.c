@@ -1432,8 +1432,26 @@ struct goto_search {
     uint16_t room;
     uint8_t index;
     uint8_t type;
+    int near;                 // with a transition: the map coordinate along its edge to be closest to (-1 = any)
     struct ap_node * found;
 };
+
+static int
+along_edge(const struct ap_node * node) {
+    struct xy mid = XYMID(node->tl, node->br);
+    return (node->adjacent_direction == DIR_U || node->adjacent_direction == DIR_D) ? mid.x : mid.y;
+}
+
+// A transition that leads somewhere unknown beats one that is mapped; then, given |near|, the
+// closest along its edge.
+static bool
+goto_better(const struct goto_search * q, const struct ap_node * node) {
+    if (q->found == NULL) return true;
+    bool found_open = q->found->adjacent_node == NULL, node_open = node->adjacent_node == NULL;
+    if (found_open != node_open) return node_open;
+    if (q->near < 0) return false;
+    return abs(along_edge(node) - q->near) < abs(along_edge(q->found) - q->near);
+}
 
 // Several nodes can share game ids (a room's door and stairs both face up); a transition that does
 // not lead anywhere known yet is preferred, since walking to it finds something new.
@@ -1457,7 +1475,7 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         } else if (node->game_index != q->index || node->type != q->type) {
             continue;
         }
-        if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
+        if (goto_better(q, node)) q->found = node;
     }
 }
 
@@ -1466,7 +1484,12 @@ goto_find(const struct ap_screen * screen, void * ctx) {
 // checks this way (roadmap item 9). Returns 0, or -1 when the map has no such node.
 int
 ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
-    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type };
+    return ap_plan_goto_near(game_room, game_index, node_type, -1);
+}
+
+int
+ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near) {
+    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type, .near = near };
     ap_map_for_each_screen(goto_find, &q);
     if (q.found == NULL) {
         LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
@@ -1491,4 +1514,17 @@ ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
 bool
 ap_plan_goto_active(void) {
     return ap_forced_goal != NULL;
+}
+
+// Stop working on the node asked for with ap_plan_goto (the host gave up on it).
+void
+ap_plan_goto_cancel(void) {
+    if (ap_forced_goal == NULL) return;
+    LOGB("Host gave up on " PRIGOAL, PRIGOALF(ap_forced_goal));
+    ap_forced_goal = NULL;
+    struct ap_task * task;
+    while ((task = LL_PEEK(ap_task_list)) != NULL)
+        free(LL_POP(ap_task_list));
+    ap_active_goal = NULL;
+    ap_new_goals = true;
 }
