@@ -1,4 +1,5 @@
 #include "alttp_public.h"
+#include "ap_cheat.h"
 #include "ap_item.h"
 #include "ap_macro.h"
 #include "ap_map.h"
@@ -8,11 +9,6 @@
 #include "ap_snes.h"
 #include "ap_stuck.h"
 
-// Temporary test switch: 1 gives the bot the hookshot every frame, so its hookshot hops over gaps
-// (ap_map.c ap_hook_find_hop, TASK_HOOKSHOT) can be tried without finding the item first.
-#ifndef AP_CHEAT_HOOKSHOT
-#define AP_CHEAT_HOOKSHOT 0
-#endif
 
 void
 ap_tick(uint32_t frame, uint16_t * joypad) {
@@ -24,21 +20,23 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     ap_ancillia_update();
     ap_item_update();
 
-    // Cheating!
+    // Cheating! Each write is behind its own switch and counted when it changes the byte (ap_cheat.c).
     //*(uint8_t *) (uintptr_t) ap_ram.ignore_sprites = 0xFF;
-    *(uint8_t *) (uintptr_t) ap_ram.health_current = *ap_ram.health_capacity;
-    *(uint8_t *) (uintptr_t) ap_ram.inventory_bombs = 10;
-    *(uint8_t *) (uintptr_t) ap_ram.inventory_quiver = 10;
-    *(uint8_t *) (uintptr_t) ap_ram.inventory_hammer = 1;
-    *(uint8_t *) (uintptr_t) ap_ram.inventory_gloves = 1;
+    ap_cheat_write8(AP_CHEAT_HEALTH, (uint8_t *) (uintptr_t) ap_ram.health_current, *ap_ram.health_capacity);
+    ap_cheat_write8(AP_CHEAT_BOMBS, (uint8_t *) (uintptr_t) ap_ram.inventory_bombs, 10);
+    ap_cheat_write8(AP_CHEAT_ARROWS, (uint8_t *) (uintptr_t) ap_ram.inventory_quiver, 10);
+    ap_cheat_write8(AP_CHEAT_HAMMER, (uint8_t *) (uintptr_t) ap_ram.inventory_hammer, 1);
+    // Power glove, unless the titan's mitt was found.
+    if (*ap_ram.inventory_gloves == 0)
+        ap_cheat_write8(AP_CHEAT_GLOVES, (uint8_t *) (uintptr_t) ap_ram.inventory_gloves, 1);
     // A sword too (fighter's), unless a better one was found: without it most of the map is closed
     // (bushes, enemy-locked rooms) and the bot soon runs out of goals.
     if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF)
-        *(uint8_t *) (uintptr_t) ap_ram.inventory_sword = 1;
-    *(uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_LAMP] = 1;
-#if AP_CHEAT_HOOKSHOT
-    *(uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_HOOKSHOT] = 1;
-#endif
+        ap_cheat_write8(AP_CHEAT_SWORD, (uint8_t *) (uintptr_t) ap_ram.inventory_sword, 1);
+    ap_cheat_write8(AP_CHEAT_LAMP, (uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_LAMP], 1);
+    // Off by default: a test switch, so the hookshot hops over gaps (ap_map.c ap_hook_find_hop,
+    // TASK_HOOKSHOT) can be tried without finding the item first.
+    ap_cheat_write8(AP_CHEAT_HOOKSHOT, (uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_HOOKSHOT], 1);
 
     ap_req_update();
 
