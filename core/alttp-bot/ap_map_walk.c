@@ -37,6 +37,21 @@ ap_set_targets(size_t count)
     return ap_target_timeout;
 }
 
+#define AP_ENEMY_REPLAN_FRAMES 8 // replan this often while an enemy is near
+#define AP_ENEMY_NEAR_PX 48       // "near": this close to Link's box, in pixels
+
+static bool
+ap_enemy_near(struct xy link, int px)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
+        if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
+        if (ap_sprite_is_destination(i, ap_target_dst_tl, ap_target_dst_br)) continue;
+        if (XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= px) return true;
+    }
+    return false;
+}
+
 int
 ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
 {
@@ -67,7 +82,9 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
     }
 
     bool on_stairs = *ap_ram.submodule_index == 0x10 || *ap_ram.submodule_index == 0x08;
-    if (!ap_target_scripted && !on_stairs && (ap_target_subtimeout-- <= 0 || ap_sprites_changed)) {
+    // With an enemy close by, replan often so the route bends around it as it moves (#19).
+    bool enemy_near = (ap_frame % AP_ENEMY_REPLAN_FRAMES) == 0 && ap_enemy_near(link, AP_ENEMY_NEAR_PX);
+    if (!ap_target_scripted && !on_stairs && (ap_target_subtimeout-- <= 0 || ap_sprites_changed || enemy_near)) {
         int prev_timeout = ap_target_timeout;
         int rc = ap_pathfind_local(NULL, link, ap_target_dst_tl, ap_target_dst_br, true);
         if (rc < 0) {
