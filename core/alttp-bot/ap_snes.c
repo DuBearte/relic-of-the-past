@@ -251,6 +251,50 @@ ap_sprites_update() {
     }
 }
 
+// The room's misc objects (push blocks, pots, pegs, ...) are listed in dung_misc_obj_state /
+// dung_misc_obj_tilemap up to dung_misc_objs_end. A push block is in state 0 until pushed, 1-3 while
+// it slides, 4-5 while it falls into a pit, and back to 0 once it settles. Other objects use other
+// states (pots 0x1111, pegs 0x4040, bombable floors 0x30xx, ...). A block in its loaded spot has its
+// object's own tile attribute (0x70 + its index); a settled pushed block has 0x27.
+#define AP_MISC_OBJS_MAX 32
+
+static size_t
+ap_misc_objs_count(void)
+{
+    return MIN(*ap_ram.dung_misc_objs_end / 2, AP_MISC_OBJS_MAX);
+}
+
+static struct xy
+ap_misc_obj_xy(size_t k)
+{
+    struct xy room_tl = XYOP1(ap_link_xy(), & (uint16_t) ~0x1FF);
+    uint16_t pos = ap_ram.dung_misc_obj_tilemap[k];
+    struct xy xy = (pos & 0x2000) ? XYTOLOWER(room_tl) : XYTOUPPER(room_tl);
+    xy.x += (pos & 0x7E) << 2;
+    xy.y += (pos & 0x1F80) >> 4;
+    return xy;
+}
+
+static bool
+ap_misc_obj_is_settled_pushed_block(size_t k)
+{
+    if (ap_ram.dung_misc_obj_state[k] != 0) return false;
+    struct xy xy = ap_misc_obj_xy(k);
+    uint8_t attr = (xy.x & 0x200) ? ap_ram.dngn_bg2_tattr[XYMAP8(xy)] : ap_ram.dngn_bg1_tattr[XYMAP8(xy)];
+    return attr == 0x27;
+}
+
+bool
+ap_room_blocks_moved(void)
+{
+    if (!*ap_ram.in_building) return false;
+    for (size_t k = 0; k < ap_misc_objs_count(); k++) {
+        uint16_t state = ap_ram.dung_misc_obj_state[k];
+        if ((state >= 1 && state <= 5) || ap_misc_obj_is_settled_pushed_block(k)) return true;
+    }
+    return false;
+}
+
 void
 ap_sprites_print()
 {

@@ -106,6 +106,9 @@ extern bool ap_manual_mode;
     X(hitbox_y_hi,          uint8_t,   0x06F7B5)   \
     X(hitbox_height,        uint8_t,   0x06F7D5)   \
     X(block_data,           uint32_t,  0x7EF940)   \
+    X(dung_misc_objs_end,   uint16_t,  0x7E0478)   \
+    X(dung_misc_obj_state,  uint16_t,  0x7E0500)   \
+    X(dung_misc_obj_tilemap,uint16_t,  0x7E0540)   \
     X(map_area,             uint16_t,  0x7E040A)   \
     X(dungeon_id,           uint16_t,  0x7E040C)   \
     X(map_y_offset,         uint16_t,  0x7E0708)   \
@@ -464,6 +467,10 @@ extern struct ap_pushblock {
 } ap_pushblocks[16];
 
 void ap_sprites_update();
+
+// A push block moves once per visit: pushed, it settles as tile attribute 0x27 and stays there until
+// the room loads again. True once a push block of the room Link is in has moved since it loaded.
+bool ap_room_blocks_moved(void);
 
 extern const char * const ap_sprite_attr_names[];
 const char * ap_sprite_attr_name(uint16_t attr);

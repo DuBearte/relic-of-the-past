@@ -5,6 +5,8 @@
 #define AP_PLAN_MAX_PASSES 256
 #define AP_CHEST_MAX_FRAMES 300
 #define AP_PAST_FAIL_PENALTY 3000
+// A block puzzle that has to wait for its room to reload goes after the room's other goals.
+#define AP_ROOM_RESET_PENALTY 1000
 #define AP_PAST_FAIL_MAX_RUNS 3
 // With the seed's placements known (ap_item_seed_active), every goal but a chest holding a needed
 // item is pushed back by AP_SEED_NEEDED_LEAD, and a chest holding junk by AP_SEED_JUNK_PENALTY more.
@@ -14,6 +16,36 @@
 #include "ap_map.h"
 #include "ap_snes.h"
 #include <limits.h>
+
+// A push-block puzzle script (ap_script.fresh_blocks) in the room Link is in, after a block there
+// moved: blocks move once per visit and go back to their places when the room loads again, so the
+// script has to wait for Link to step out of the room and come back.
+static bool
+ap_script_needs_room_reset(const struct ap_goal * goal)
+{
+    return goal->type == GOAL_SCRIPT && goal->node->script->fresh_blocks && *ap_ram.in_building
+        && *ap_ram.dungeon_room == goal->node->screen->dungeon_room && ap_room_blocks_moved();
+}
+
+// The nearest door out of the script's room, to a place that leads straight back in.
+static struct ap_node *
+ap_room_reset_door(const struct ap_goal * goal)
+{
+    struct ap_node * best = NULL;
+    int best_distance = INT_MAX;
+    struct ap_screen * screen = goal->node->screen;
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->type != NODE_TRANSITION || node->adjacent_direction == 0) continue;
+        struct ap_node * back = node->adjacent_node;
+        if (back == NULL || back->adjacent_direction == 0 || back->adjacent_node != node) continue;
+        int distance = ap_pathfind_node(node, false, 0);
+        if (distance >= 0 && distance < best_distance) {
+            best = node;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
 
 #define GOAL_SCORE_UNSATISFIABLE    (INT_MAX-1)
 #define GOAL_SCORE_GT_LIMIT         (INT_MAX)
@@ -921,6 +953,12 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         //score += 1000;
         break;
     case GOAL_SCRIPT:
+        // A block puzzle whose blocks have moved needs a way out of the room and back first, and goes
+        // after the room's other goals.
+        if (ap_script_needs_room_reset(goal)) {
+            if (ap_room_reset_door(goal) == NULL) return GOAL_SCORE_UNSATISFIABLE;
+            score += AP_ROOM_RESET_PENALTY;
+        }
         break;
     case GOAL_EXPLORE:
         //if (goal->node->screen->name[0] != 'H') {
@@ -1072,6 +1110,7 @@ retry_new_goal:;
     }
 
     LOG(TERM_BOLD("Active goal: ") TERM_BLUE(PRIGOAL), PRIGOALF(min_goal));
+    min_goal->leaving_room = false;
 
     while (LL_PEEK(ap_task_list) != NULL) {
         free(LL_POP(ap_task_list));
@@ -1093,6 +1132,12 @@ retry_new_goal:;
         //task->item = 0x4;
 
         struct ap_node * node = min_goal->node;
+        // A block puzzle whose blocks moved: step out of the room first (they reset when it loads again).
+        struct ap_node * reset_door = ap_script_needs_room_reset(min_goal) ? ap_room_reset_door(min_goal) : NULL;
+        if (reset_door != NULL) {
+            LOG("Leaving the room through %s and coming back, so its blocks reset", reset_door->name);
+            node = reset_door;
+        }
         int rc = ap_pathfind_node(node, true, 0);
         if (rc < 0) {
             ap_goal_fail(min_goal);
@@ -1127,6 +1172,17 @@ retry_new_goal:;
                 snprintf(task->name, sizeof task->name, "transition %s", dir_names[task->direction]);
             }
             node = node->pgsearch.from;
+        }
+        if (reset_door != NULL) {
+            // Out of the room the script is planned again, from wherever the door leads, and finds its
+            // blocks back in place when Link comes in.
+            task = ap_task_append();
+            task->type = TASK_TRANSITION;
+            task->node = reset_door;
+            task->direction = reset_door->adjacent_direction;
+            snprintf(task->name, sizeof task->name, "leave room %s", dir_names[task->direction]);
+            min_goal->leaving_room = true;
+            return;
         }
     default:;
     }
@@ -1250,6 +1306,12 @@ ap_plan_evaluate(uint16_t * joypad)
         }
 
         struct ap_task * task = LL_PEEK(ap_task_list);
+        if (task == NULL && ap_active_goal->leaving_room) {
+            // Stepped out of a block puzzle's room (ap_room_reset_door): pick the next goal afresh.
+            ap_active_goal->leaving_room = false;
+            ap_active_goal = NULL;
+            continue;
+        }
         if (task == NULL) {
             ap_goal_complete(ap_active_goal);
             task = LL_PEEK(ap_task_list);

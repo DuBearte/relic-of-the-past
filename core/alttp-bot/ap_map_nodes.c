@@ -7,6 +7,18 @@ static const struct ap_script ap_scripts[] = {
         .sequence = "^^<^v>>^<^",
         .type = SCRIPT_SEQUENCE,
         .name = "Dam Chest Block Puzzle",
+        .fresh_blocks = true,
+    },
+    {
+        // The row of three blocks also closes the corridor up to the north door. Opening the chest
+        // pushes the side blocks up into the corridor's two lanes, so the door needs its own visit:
+        // push the middle block up and the right one aside, then walk up the right lane.
+        .start_tl = XY(0x9af8, 0x21b0),
+        .start_item = -1,
+        .sequence = "^^>^",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Dam Chest Block Puzzle (door)",
+        .fresh_blocks = true,
     },
     {
         .start_tl = XY(0xaaf0, 0x2340),
@@ -14,6 +26,7 @@ static const struct ap_script ap_scripts[] = {
         .sequence = "Yvvv>v<vv^^>>>vv<UA>^^<<<^<<vvv>vv>>>>>",
         .type = SCRIPT_SEQUENCE,
         .name = "Blind's House Block Puzzle",
+        .fresh_blocks = true,
     },
     {
         .start_tl = XY(0x52f8, 0x0e60),

@@ -32,6 +32,7 @@ struct ap_goal {
     int attempts;
     int last_score;
     int past_runs;  // earlier runs this goal failed in (stuck report); -1 until looked up
+    bool leaving_room;  // its tasks only step out of the room (ap_room_reset_door); not done after them
 
     //struct ap_graph graph;
     struct ap_req req;

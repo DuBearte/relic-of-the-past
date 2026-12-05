@@ -146,6 +146,9 @@ struct ap_script {
         SCRIPT_KILLDROPS,
     } type;
     char name[32];
+    // A push-block puzzle: it needs the room's blocks where the room loads them. Blocks move once
+    // per visit, so after any push the script waits until Link leaves and comes back.
+    bool fresh_blocks;
 };
 
 struct xy
