@@ -1000,7 +1000,10 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         //}
         //if (goal->node->type != NODE_SWITCH)
             //score += 1000;
-        if (goal->node->adjacent_node != NULL) {
+        // A crossing the host asked for is walked through even when it is already explored: it is
+        // done once Link stands on the far side.
+        if (goal->node->adjacent_node != NULL
+                && (goal != ap_forced_goal || goal->node->adjacent_node->screen == screen)) {
             return GOAL_SCORE_COMPLETE;
         }
         break;
