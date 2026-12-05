@@ -1,3 +1,4 @@
 # pnpm bot:ladder headline (fresh save, brain on, every cheat off), one line each time it goes up.
 # Append with pnpm bot:ladder --record, then add the PR that raised it at the end of the line.
 2026-12-05  reached 0 of 40 (nothing), stopped at uncle's sword: no progress for 36000 frames in room 104, Link at 940,2157; goal kept failing: Link's House (gave up 2 times); the brain had nothing left to go for
+2026-12-05  reached 2 of 40 (lamp), stopped at Zelda rescued: no progress for 36000 frames in room 55, Link at b99,aa8; no route to Zelda's Chest; the brain had nothing left to go for  (#83)

@@ -41,7 +41,19 @@ static uint8 g_bot_zeroes[0x10000];
 #define BOT_MAP8_TO_TILEATTR 0x0ffd94
 #define BOT_MAP8_TO_TILEATTR_SIZE 0x200
 
+// The overworld hole tables (ap_snes.h over_hle_*) are read from the core's own assets, so they are
+// right whichever ROM the bot was handed.
+#define BOT_HOLE_POS 0x1bb800
+#define BOT_HOLE_AREA 0x1bb826
+#define BOT_HOLE_ENTRANCE 0x1bb84c
+
 static uint8_t *BotCoreTable(uint32_t addr) {
+  if (addr >= BOT_HOLE_POS && addr - BOT_HOLE_POS < kFallHole_Pos_SIZE)
+    return (uint8_t *)kFallHole_Pos + (addr - BOT_HOLE_POS);
+  if (addr >= BOT_HOLE_AREA && addr - BOT_HOLE_AREA < kFallHole_Area_SIZE)
+    return (uint8_t *)kFallHole_Area + (addr - BOT_HOLE_AREA);
+  if (addr >= BOT_HOLE_ENTRANCE && addr - BOT_HOLE_ENTRANCE < kFallHole_Entrances_SIZE)
+    return (uint8_t *)kFallHole_Entrances + (addr - BOT_HOLE_ENTRANCE);
   if (addr >= BOT_MAP16_TO_MAP8 && addr - BOT_MAP16_TO_MAP8 < kMap16ToMap8_SIZE)
     return (uint8_t *)GetMap16toMap8Table() + (addr - BOT_MAP16_TO_MAP8);
   if (addr >= BOT_MAP8_TO_TILEATTR && addr - BOT_MAP8_TO_TILEATTR < BOT_MAP8_TO_TILEATTR_SIZE)

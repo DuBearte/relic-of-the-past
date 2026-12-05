@@ -1,13 +1,11 @@
 /* @layer tooling-scripts @kind logic */
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { crossingOf } from './brain-crossings.mjs';
 import { loadRandomizer, sphereIndex, sweepSpheres } from './placement-spheres.mjs';
 
 const NODE_CHEST = 2;
-const NODE_TRANSITION = 3;
-const GOTO_ENTRANCE = 0x80;
 const GAME_ROOM_OW = 0x8000;
-const DIR = { U: 1, D: 2, L: 3, R: 4 };
 const TRACKER_QUERIES = 1024;
 const INDOORS = 0x10000;
 const GIVE_UP_AFTER_CHUNKS = 15;
@@ -54,19 +52,6 @@ const gameRoomOf = (screen) => {
   return undefined;
 };
 
-const gridDir = (dx, dy) => {
-  if (Math.abs(dx) >= Math.abs(dy) && dx !== 0) return dx > 0 ? DIR.R : DIR.L;
-  if (dy !== 0) return dy > 0 ? DIR.D : DIR.U;
-  return undefined;
-};
-
-const dirBetween = (a, b) => {
-  if (a === undefined || b === undefined || ((a ^ b) & GAME_ROOM_OW) !== 0) return undefined;
-  const width = (a & GAME_ROOM_OW) !== 0 ? 8 : 16;
-  const pa = a & 0x7fff, pb = b & 0x7fff;
-  return gridDir((pb % width) - (pa % width), Math.floor(pb / width) % 8 - Math.floor(pa / width) % 8);
-};
-
 const readState = (brain, mod, call) => {
   const inv = brain.inventory.inventoryToItemSet(brain.inventory.parseInventoryBuffer(mod.HEAPU8, call('WasmGetInventoryState')));
   const done = brain.flags.readCompletedChecks(mod, inv) ?? new Set();
@@ -93,34 +78,8 @@ const candidates = (brain, state, skipped) => {
     .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
 };
 
-const DIR_NAMES = ['', 'U', 'D', 'L', 'R'];
-
-const CELL_PX = 0x200;
-const DARK_WORLD_Y = 0x1000;
-const TILE_PX = 8;
-
-const cellOrigin = (cell) => ({ x: (cell & 7) * CELL_PX, y: ((cell >> 3) & 7) * CELL_PX + (cell >= 0x40 ? DARK_WORLD_Y : 0) });
-
-const crossingNear = (brain, from, to, dir) => {
-  const runs = brain.crossings.edgeCrossingRuns(from & 0x7f, to & 0x7f);
-  const run = runs?.find(([, , requirement]) => requirement === '') ?? runs?.[0];
-  if (!run) return -1;
-  const mid = Math.floor((run[0] + run[1]) / 2) * TILE_PX + TILE_PX / 2;
-  const origin = cellOrigin(from & 0x7f);
-  return dir === DIR.U || dir === DIR.D ? origin.x + mid : origin.y + mid;
-};
-
-const crossingOf = (brain, step, from, to) => {
-  const entrance = step.entranceId;
-  if (entrance !== undefined && entrance !== null && from !== undefined && (from & GAME_ROOM_OW) !== 0) return { index: entrance, type: GOTO_ENTRANCE, near: -1, label: `entrance ${entrance.toString(16)}` };
-  const dir = dirBetween(from, to);
-  if (dir === undefined) return undefined;
-  const near = (from & GAME_ROOM_OW) !== 0 ? crossingNear(brain, from, to, dir) : -1;
-  return { index: dir, type: NODE_TRANSITION, near, label: `going ${DIR_NAMES[dir]}${near >= 0 ? ` near ${near.toString(16)}` : ''}` };
-};
-
 const steerToward = (brain, call, answer, blocked) => {
-  for (const step of answer.steps) step.entranceId = brain.data.get('connection', step.connectionId)?.gameId?.entranceId;
+  for (const step of answer.steps) step.gameId = brain.data.get('connection', step.connectionId)?.gameId;
   const screens = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.from)));
   const next = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.to)));
   for (let i = answer.steps.length - 1; i >= 0; i--) {

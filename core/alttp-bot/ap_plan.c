@@ -582,7 +582,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 task->timeout = 8;
                 task->state = 3;
             } else {
-                if (task->node->tile_attr == 0x55 && *ap_ram.push_timer != 0x20) {
+                // A rock in a doorway, or the bush over a hole: lift it while walking into it.
+                bool liftable = task->node->tile_attr == 0x55 || (ap_tile_attrs[task->node->tile_attr] & TILE_ATTR_LFT0);
+                if (liftable && *ap_ram.push_timer != 0x20) {
                     JOYPAD_SET(A);
                     if (task->state == 1) {
                         task->timeout += 500;
@@ -1124,6 +1126,8 @@ retry_new_goal:;
             ap_goal_complete(ap_forced_goal);
         } else if (forced != GOAL_SCORE_UNSATISFIABLE && forced != GOAL_SCORE_GT_LIMIT) {
             min_goal = ap_forced_goal;
+        } else {
+            LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
         }
     }
     ap_active_goal = min_goal;
@@ -1487,6 +1491,8 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         if (!goto_room_matches(screen, node, q->room)) continue;
         if (q->type == AP_GOTO_ENTRANCE) {
             if (node->game_entrance != q->index + 1) continue;
+        } else if (q->type == AP_GOTO_HOLE) {
+            if (node->game_hole != q->index + 1) continue;
         } else if (node->game_index != q->index || node->type != q->type) {
             continue;
         }
