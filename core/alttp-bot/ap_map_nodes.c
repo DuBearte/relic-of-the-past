@@ -216,6 +216,8 @@ ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node) {
         node->game_index = node->tile_attr - 0x58;
     } else if (node->type == NODE_TRANSITION) {
         node->game_index = node->adjacent_direction;
+    } else if (node->type == NODE_SPRITE) {
+        node->game_index = node->sprite_type;
     } else {
         node->game_index = AP_GAME_INDEX_NONE;
     }

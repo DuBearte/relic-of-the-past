@@ -1,7 +1,7 @@
 /* @layer tooling-scripts @kind data */
 const BASE = { sword: 1, shield: 1, hearts: 3, bombs: 10 };
 const LW1 = { ...BASE, lamp: 1, boots: 1, hearts: 4 };
-const LW2 = { ...LW1, bow: 2, arrows: 30, book: 1, gloves: 1, hearts: 6, pendants: 0x04 };
+const LW2 = { ...LW1, bow: 2, arrows: 30, book: 1, gloves: 1, hearts: 6, pendants: 0x04, rupees: 500 };
 const LW3 = { ...LW2, mirror: 2, hookshot: 1, flute: 3, hearts: 7, pendants: 0x07, magic: 1 };
 const DW1 = { ...LW3, sword: 2, cape: 1, moonpearl: 1, hammer: 1, hearts: 8, progress: 3 };
 const DW2 = { ...DW1, flippers: 1, gloves: 2, firerod: 1, hearts: 10, crystals: 0x02 };
