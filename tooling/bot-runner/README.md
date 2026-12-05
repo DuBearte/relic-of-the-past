@@ -99,3 +99,52 @@ the runs of border tiles Link can cross, `[first, last, requirement]` along the 
 sides are passable six tiles deep (`lift.1` and the like for liftable tiles, `flippers` for water).
 A pair with no run is closed: the route query treats a dataset edge between them as blocked
 (`no-walkable-crossing`). Rerun the script after a change to the overworld data.
+
+## Checkpoints
+
+`pnpm bot:checkpoints` builds one save state per checkpoint into `Data/bot/checkpoints/<name>.sav`
+(the app's data folder; the states are local and never committed). The table is
+`tooling/bot-runner/checkpoints.data.mjs`: a name, a kind, a room, the inventory and the progress for
+each. Building does not need the bot or a ROM, only the assets: it boots a new file (Start through the
+title, one letter on name entry), and for each checkpoint sets the inventory and progress, then:
+
+- `entrance`: loads the dungeon entrance the game's own entrance table leads to that room (the way the
+  game enters a dungeon, sprites and all);
+- `boss`: enters the dungeon, then puts Link inside the boss room's door (its first south door), with
+  the dungeon's big key;
+- `house`: puts Link above the room's south door and walks him out onto the overworld.
+
+Start a run from one with `pnpm bot:run --state ~/.config/relic-of-the-past/Data/bot/checkpoints/<name>.sav`;
+the run prints `[bot] start:` with where Link is and what he carries. Checkpoints are for testing: a
+run that counts toward a dungeon item may start from one, the final vanilla runs may not.
+
+| Checkpoint | Where |
+| --- | --- |
+| `sanctuary` | dungeon entrance, room 0x12 |
+| `lost-woods-to-pedestal` | outside room 0xe1's door |
+| `dark-world-village` | outside room 0xdb's door |
+| `hyrule-castle` | dungeon entrance, room 0x61 |
+| `eastern-palace` | dungeon entrance, room 0xc9 |
+| `eastern-palace-boss` | boss room 0xc8 door (entered from 0xc9) |
+| `desert-palace` | dungeon entrance, room 0x84 |
+| `desert-palace-boss` | boss room 0x33 door (entered from 0x84) |
+| `tower-of-hera` | dungeon entrance, room 0x77 |
+| `tower-of-hera-boss` | boss room 0x07 door (entered from 0x77) |
+| `castle-tower` | dungeon entrance, room 0xe0 |
+| `castle-tower-boss` | boss room 0x20 door (entered from 0xe0) |
+| `palace-of-darkness` | dungeon entrance, room 0x4a |
+| `palace-of-darkness-boss` | boss room 0x5a door (entered from 0x4a) |
+| `swamp-palace` | dungeon entrance, room 0x28 |
+| `swamp-palace-boss` | boss room 0x06 door (entered from 0x28) |
+| `skull-woods` | dungeon entrance, room 0x58 |
+| `skull-woods-boss` | boss room 0x29 door (entered from 0x58) |
+| `thieves-town` | dungeon entrance, room 0xdb |
+| `thieves-town-boss` | boss room 0xac door (entered from 0xdb) |
+| `ice-palace` | dungeon entrance, room 0x0e |
+| `ice-palace-boss` | boss room 0xde door (entered from 0x0e) |
+| `misery-mire` | dungeon entrance, room 0x98 |
+| `misery-mire-boss` | boss room 0x90 door (entered from 0x98) |
+| `turtle-rock` | dungeon entrance, room 0xd6 |
+| `turtle-rock-boss` | boss room 0xa4 door (entered from 0xd6) |
+| `ganons-tower` | dungeon entrance, room 0x0c |
+| `ganons-tower-boss` | boss room 0x0d door (entered from 0x0c) |
