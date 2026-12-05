@@ -1451,7 +1451,12 @@ static void
 goto_find(const struct ap_screen * screen, void * ctx) {
     struct goto_search * q = ctx;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
-        if (!goto_room_matches(screen, node, q->room) || node->game_index != q->index || node->type != q->type) continue;
+        if (!goto_room_matches(screen, node, q->room)) continue;
+        if (q->type == AP_GOTO_ENTRANCE) {
+            if (node->game_entrance != q->index + 1) continue;
+        } else if (node->game_index != q->index || node->type != q->type) {
+            continue;
+        }
         if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
     }
 }

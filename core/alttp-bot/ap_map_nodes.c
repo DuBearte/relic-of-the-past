@@ -203,6 +203,10 @@ ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node) {
         uint16_t area = ((screen->tl.y & 0xFFF) >> 9) * 8 + (screen->tl.x >> 9) + (screen->tl.y >= 0x1000 ? 0x40 : 0);
         node->game_room = AP_GAME_ROOM_OW | area;
     }
+    unsigned entrance;
+    node->game_entrance = 0;
+    if (!XYINDOORS(screen->tl) && node->type == NODE_TRANSITION && sscanf(node->name, "door 0x%x", &entrance) == 1 && entrance < 0xFF)
+        node->game_entrance = (uint8_t) (entrance + 1);
     if ((node->type == NODE_CHEST || node->type == NODE_KEYBLOCK) && node->tile_attr >= 0x58) {
         node->game_index = node->tile_attr - 0x58;
     } else if (node->type == NODE_TRANSITION) {

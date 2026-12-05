@@ -4,6 +4,7 @@ import { createServer } from 'vite';
 
 const NODE_CHEST = 2;
 const NODE_TRANSITION = 3;
+const GOTO_ENTRANCE = 0x80;
 const GAME_ROOM_OW = 0x8000;
 const DIR = { U: 1, D: 2, L: 3, R: 4 };
 const TRACKER_QUERIES = 1024;
@@ -74,13 +75,23 @@ const candidates = (brain, state, skip) => chestChecks(brain.data)
   .map((c) => ({ ...c, cost: c.answer.steps.length }))
   .sort((a, b) => a.cost - b.cost);
 
+const DIR_NAMES = ['', 'U', 'D', 'L', 'R'];
+
+const crossingOf = (step, from, to) => {
+  const entrance = step.connectionId && step.entranceId;
+  if (entrance !== undefined && entrance !== null && from !== undefined && (from & GAME_ROOM_OW) !== 0) return { index: entrance, type: GOTO_ENTRANCE, label: `entrance ${entrance.toString(16)}` };
+  const dir = dirBetween(from, to);
+  return dir === undefined ? undefined : { index: dir, type: NODE_TRANSITION, label: `going ${DIR_NAMES[dir]}` };
+};
+
 const steerToward = (brain, call, answer, blocked) => {
+  for (const step of answer.steps) step.entranceId = brain.data.get('connection', step.connectionId)?.gameId?.entranceId;
   const screens = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.from)));
   const next = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.to)));
   for (let i = answer.steps.length - 1; i >= 0; i--) {
-    const dir = dirBetween(screens[i], next[i]);
-    if (dir === undefined || blocked.has(`${screens[i]}:${dir}`)) continue;
-    if (call('WasmBotGoTo', screens[i], dir, NODE_TRANSITION) === 1) return { room: screens[i], dir };
+    const hop = crossingOf(answer.steps[i], screens[i], next[i]);
+    if (hop === undefined || blocked.has(`${screens[i]}:${hop.label}`)) continue;
+    if (call('WasmBotGoTo', screens[i], hop.index, hop.type) === 1) return { room: screens[i], label: hop.label };
   }
   return null;
 };
@@ -95,8 +106,8 @@ const createChooser = (brain, mod, call, log) => {
     for (const { check, answer } of options) {
       const toward = steerToward(brain, call, answer, blocked);
       if (!toward) continue;
-      log(`[brain] heading for ${check.name}: through ${toward.room.toString(16)} going ${Object.keys(DIR).find((k) => DIR[k] === toward.dir)}`);
-      current = { ...check, steering: `${toward.room}:${toward.dir}` };
+      log(`[brain] heading for ${check.name}: through ${toward.room.toString(16)}, ${toward.label}`);
+      current = { ...check, steering: `${toward.room}:${toward.label}` };
       chunks = 0;
       return true;
     }

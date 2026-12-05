@@ -65,6 +65,8 @@ DIR_LIST
 
 #define AP_GAME_ROOM_OW 0x8000
 #define AP_GAME_INDEX_NONE 0xFF
+// ap_plan_goto's node type for "the overworld entrance with this id" (index = entrance id).
+#define AP_GOTO_ENTRANCE 0x80
 
 struct ap_screen;
 struct ap_node {
@@ -91,6 +93,8 @@ struct ap_node {
     // slot, a transition's direction; AP_GAME_INDEX_NONE otherwise).
     uint16_t game_room;
     uint8_t game_index;
+    // For an overworld entrance door: the game's entrance id + 1 (0 = not an entrance).
+    uint8_t game_entrance;
 
     enum ap_node_type {
 #define X(type) CONCAT(NODE_, type),
