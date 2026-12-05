@@ -294,6 +294,25 @@ ap_screen_add_raw_node(struct ap_screen * screen, struct ap_node * new_node)
 
 }
 
+// The game's ids for a node: indoors its room and (for chests and key blocks) its slot or (for
+// transitions) its direction; outdoors its overworld area (0x200 px squares, dark world 0x1000 lower).
+void
+ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node) {
+    if (XYINDOORS(screen->tl)) {
+        node->game_room = screen->dungeon_room;
+    } else {
+        uint16_t area = ((screen->tl.y & 0xFFF) >> 9) * 8 + (screen->tl.x >> 9) + (screen->tl.y >= 0x1000 ? 0x40 : 0);
+        node->game_room = AP_GAME_ROOM_OW | area;
+    }
+    if ((node->type == NODE_CHEST || node->type == NODE_KEYBLOCK) && node->tile_attr >= 0x58) {
+        node->game_index = node->tile_attr - 0x58;
+    } else if (node->type == NODE_TRANSITION) {
+        node->game_index = node->adjacent_direction;
+    } else {
+        node->game_index = AP_GAME_INDEX_NONE;
+    }
+}
+
 struct ap_node *
 ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
 {
@@ -368,6 +387,7 @@ ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
         }
     }
 
+    ap_map_set_game_id(screen, new_node);
     ap_screen_add_raw_node(screen, new_node);
 
     *new_node_p = NONNULL(calloc(1, sizeof **new_node_p));
@@ -455,6 +475,84 @@ void ap_map_screen_update_distances(struct ap_screen * screen) {
     qsort(screen->distances, d, sizeof(*screen->distances), &ap_node_distance_cmp);
 }
 
+// Create the map screens for the area or room around |tl| from game memory (all eight cells of a
+// room: four quadrants on two layers), with their nodes. Sprites only when Link is really there.
+static void
+create_screens(struct xy tl, struct xy br, bool with_sprites) {
+    struct ap_screen * screen;
+    struct xy cells[8] = {
+        XY(0x000, 0x000), XY(0x100, 0x000),
+        XY(0x000, 0x100), XY(0x100, 0x100),
+        XY(0x200, 0x000), XY(0x300, 0x000),
+        XY(0x200, 0x100), XY(0x300, 0x100),
+    };
+    bool indoors = XYINDOORS(tl);
+    for (size_t i = 0; i < (indoors ? 8 : 1); i++) {
+        struct xy cell_tl, cell_br;
+        if (indoors) {
+            cell_tl = XYOP2(XYOP2(tl, &~, cells[7]), |, cells[i]);
+            ap_map_room_bounds(cell_tl, &cell_tl, &cell_br);
+        } else {
+            cell_tl = tl;
+            cell_br = br;
+        }
+        if (map_screens[XYMAPSCREEN(cell_tl)] != NULL) continue;
+
+        screen = calloc(1, sizeof *screen);
+        screen->tl = cell_tl;
+        screen->br = cell_br;
+        screen->id = (screen->tl.x >> 8) | (screen->tl.y & 0xFF00);
+        if (indoors) {
+            screen->dungeon_id = *ap_ram.dungeon_id / 2;
+            screen->dungeon_room = *ap_ram.dungeon_room;
+            screen->dungeon_tags = *ap_ram.dungeon_tags;
+        } else {
+            screen->dungeon_id = -1;
+            screen->dungeon_room = -1;
+            screen->dungeon_tags = 0;
+        }
+        const char * suffix = "";
+        if (XYINDOORS(screen->tl)) {
+            if (XYONUPPER(screen->tl)) {
+                screen->id &= ~0x2;
+                suffix = " ^";
+            } else {
+                suffix = " v";
+            }
+        }
+        for (const struct ap_screen_info * info = ap_screen_infos; info->id != (uint16_t) -1; info++) {
+            if (info->id == screen->id) {
+                screen->info = info;
+                break;
+            }
+        }
+        //ap_graph_init(&screen->graph, screen->name);
+        LL_INIT(screen->node_list);
+        if (screen->info) {
+            snprintf(screen->name, sizeof screen->name, "%s%s %#x " PRIXY " x " PRIXY, screen->info->name, suffix, screen->dungeon_tags, PRIXYF(cell_tl), PRIXYF(cell_br));
+        } else {
+            snprintf(screen->name, sizeof screen->name, "%#06x%s %#x " PRIXYV " x " PRIXYV, screen->id, suffix, screen->dungeon_tags, PRIXYVF(cell_tl), PRIXYVF(cell_br));
+
+        }
+
+        struct xy xy;
+        for (xy.y = cell_tl.y; xy.y < cell_br.y; xy.y += 0x100) {
+            for (xy.x = cell_tl.x; xy.x < cell_br.x; xy.x += 0x100) {
+                map_screens[XYMAPSCREEN(xy)] = screen;
+                map_screen_mask_x[xy.x / 0x100] = true;
+                map_screen_mask_y[xy.y / 0x100] = true;
+            }
+        }
+
+        ap_screen_refresh_cache(screen);
+        ap_map_add_nodes_to_screen(screen);
+        ap_map_add_scripts_to_screen(screen);
+        ap_map_add_constants_to_screen(screen);
+        ap_map_add_sprite_nodes_to_screen(screen);
+        ap_map_screen_update_distances(screen);
+    }
+}
+
 struct ap_screen *
 ap_update_map_screen(bool force)
 {
@@ -468,77 +566,7 @@ ap_update_map_screen(bool force)
 
     struct ap_screen * screen = map_screens[index];
     if (screen == NULL) {
-        struct xy cells[8] = {
-            XY(0x000, 0x000), XY(0x100, 0x000),
-            XY(0x000, 0x100), XY(0x100, 0x100),
-            XY(0x200, 0x000), XY(0x300, 0x000),
-            XY(0x200, 0x100), XY(0x300, 0x100),
-        };
-        bool indoors = XYINDOORS(tl);
-        for (size_t i = 0; i < (indoors ? 8 : 1); i++) {
-            struct xy cell_tl, cell_br;
-            if (indoors) {
-                cell_tl = XYOP2(XYOP2(tl, &~, cells[7]), |, cells[i]);
-                ap_map_room_bounds(cell_tl, &cell_tl, &cell_br);
-            } else {
-                cell_tl = tl;
-                cell_br = br;
-            }
-            if (map_screens[XYMAPSCREEN(cell_tl)] != NULL) continue;
-
-            screen = calloc(1, sizeof *screen);
-            screen->tl = cell_tl;
-            screen->br = cell_br;
-            screen->id = (screen->tl.x >> 8) | (screen->tl.y & 0xFF00);
-            if (indoors) {
-                screen->dungeon_id = *ap_ram.dungeon_id / 2;
-                screen->dungeon_room = *ap_ram.dungeon_room;
-                screen->dungeon_tags = *ap_ram.dungeon_tags;
-            } else {
-                screen->dungeon_id = -1;
-                screen->dungeon_room = -1;
-                screen->dungeon_tags = 0;
-            }
-            const char * suffix = "";
-            if (XYINDOORS(screen->tl)) {
-                if (XYONUPPER(screen->tl)) {
-                    screen->id &= ~0x2;
-                    suffix = " ^";
-                } else {
-                    suffix = " v";
-                }
-            }
-            for (const struct ap_screen_info * info = ap_screen_infos; info->id != (uint16_t) -1; info++) {
-                if (info->id == screen->id) {
-                    screen->info = info;
-                    break;
-                }
-            }
-            //ap_graph_init(&screen->graph, screen->name);
-            LL_INIT(screen->node_list);
-            if (screen->info) {
-                snprintf(screen->name, sizeof screen->name, "%s%s %#x " PRIXY " x " PRIXY, screen->info->name, suffix, screen->dungeon_tags, PRIXYF(cell_tl), PRIXYF(cell_br));
-            } else {
-                snprintf(screen->name, sizeof screen->name, "%#06x%s %#x " PRIXYV " x " PRIXYV, screen->id, suffix, screen->dungeon_tags, PRIXYVF(cell_tl), PRIXYVF(cell_br));
-
-            }
-
-            struct xy xy;
-            for (xy.y = cell_tl.y; xy.y < cell_br.y; xy.y += 0x100) {
-                for (xy.x = cell_tl.x; xy.x < cell_br.x; xy.x += 0x100) {
-                    map_screens[XYMAPSCREEN(xy)] = screen;
-                    map_screen_mask_x[xy.x / 0x100] = true;
-                    map_screen_mask_y[xy.y / 0x100] = true;
-                }
-            }
-
-            ap_screen_refresh_cache(screen);
-            ap_map_add_nodes_to_screen(screen);
-            ap_map_add_scripts_to_screen(screen);
-            ap_map_add_constants_to_screen(screen);
-            ap_map_add_sprite_nodes_to_screen(screen);
-            ap_map_screen_update_distances(screen);
-        }
+        create_screens(tl, br, true);
         screen = map_screens[index];
     } else {
         bool needs_refresh = !(index == last_map_index && !force);
@@ -1479,7 +1507,7 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
                     uint16_t bit = 1 << (15 - node->screen->dungeon_id);
                     *unlockable_out =  *ap_ram.sram_dungeon_bigkeys & bit;
                 } else if (ap_door_attrs[node->door_type] & DOOR_ATTR_BOMB) {
-                    *unlockable_out = true;
+                    *unlockable_out = *ap_ram.inventory_bombs > 0; // no bombs, no way through (#22)
                 }
 
                 uint16_t bit = 0;
@@ -1569,4 +1597,214 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
     }
 
     return false;
+}
+
+// Map the room game memory holds now (prebuild_room in alttp_public.h): its screens and nodes but no
+// sprites, which only exist once the game spawns them on entry. Doors on its edges are linked to
+// rooms already mapped.
+// Indoor coordinates (ap_link_xy) put each room's two layers side by side, so a room is 0x800 px
+// wide in map coordinates but 0x200 in the game's. These convert a map point to the game's
+// coordinates and back on the same layer.
+static struct xy
+indoor_to_game(struct xy xy) {
+    uint16_t x = (uint16_t) (xy.x - 0x4000);
+    return XY(((x & ~0x7FF) >> 2) | (x & 0x1FF), xy.y);
+}
+
+static struct xy
+game_to_indoor(struct xy xy, uint16_t layer) {
+    return XY(0x4000 + (((xy.x & ~0x1FF) << 2) | (xy.x & 0x1FF)) + layer, xy.y);
+}
+
+// How far |node| is from the |dir| border of its screen (a room cell), in pixels.
+static int
+gap_to_cell_edge(const struct ap_node * node, uint8_t dir) {
+    const struct ap_screen * s = node->screen;
+    switch (dir) {
+    case DIR_U: return node->tl.y - s->tl.y;
+    case DIR_D: return s->br.y - node->br.y;
+    case DIR_L: return node->tl.x - s->tl.x;
+    case DIR_R: return s->br.x - node->br.x;
+    default: return 0x7FFF;
+    }
+}
+
+// How far |node| is from the |dir| border of its room (0x200 px square in game coordinates).
+static int
+gap_to_room_edge(const struct ap_node * node, uint8_t dir) {
+    struct xy tl = indoor_to_game(node->tl), br = indoor_to_game(node->br);
+    switch (dir) {
+    case DIR_U: return tl.y & 0x1FF;
+    case DIR_D: return 0x1FF - (br.y & 0x1FF);
+    case DIR_L: return tl.x & 0x1FF;
+    case DIR_R: return 0x1FF - (br.x & 0x1FF);
+    default: return 0x7FFF;
+    }
+}
+
+// Edge scans put transitions right on a cell border; doors sit a little inside the room's border.
+#define AP_CELL_EDGE_GAP 32
+#define AP_DOOR_EDGE_GAP 96
+
+static bool
+on_screen_edge(const struct ap_node * node, uint8_t dir) {
+    return gap_to_cell_edge(node, dir) < AP_CELL_EDGE_GAP;
+}
+
+static bool
+near_room_edge(const struct ap_node * node, uint8_t dir) {
+    return gap_to_room_edge(node, dir) < AP_DOOR_EDGE_GAP;
+}
+
+static bool
+ranges_overlap(int a0, int a1, int b0, int b1) {
+    return a0 <= b1 && b0 <= a1;
+}
+
+// A point 16 px past the border |node| faces: its room's border for a door near it, else its cell's.
+static struct xy
+across_border(const struct ap_node * node, bool room_edge) {
+    uint8_t dir = node->adjacent_direction;
+    uint16_t layer = node->tl.x & 0x200;
+    struct xy mid = indoor_to_game(XYMID(node->tl, node->br));
+    int gap = room_edge ? gap_to_room_edge(node, dir) : gap_to_cell_edge(node, dir);
+    int half = (dir == DIR_U || dir == DIR_D) ? (node->br.y - node->tl.y) / 2 : (node->br.x - node->tl.x) / 2;
+    struct xy probe = XYOP2(mid, +, XYOP1(dir_dxy[dir], * (gap + half + 16)));
+    return game_to_indoor(probe, layer);
+}
+
+// The transition facing |node| across its border, if the far side is mapped: opposite direction,
+// overlapping along the border, and as close to it as |node| is to its own.
+static struct ap_node *
+facing_transition(const struct ap_node * node) {
+    uint8_t dir = node->adjacent_direction;
+    bool room_edge = near_room_edge(node, dir);
+    if (!room_edge && !on_screen_edge(node, dir)) return NULL;
+    struct xy probe = across_border(node, room_edge);
+    struct ap_screen * other = map_screens[XYMAPSCREEN(probe)];
+    if (other == NULL || other == node->screen || !XYIN(probe, other->tl, other->br)) return NULL;
+    bool vertical = dir == DIR_U || dir == DIR_D;
+    for (struct ap_node * m = other->node_list->next; m != other->node_list; m = m->next) {
+        if (m->type != NODE_TRANSITION || m->adjacent_node != NULL || m->adjacent_direction != dir_opp[dir]) continue;
+        if (room_edge ? !near_room_edge(m, m->adjacent_direction) : !on_screen_edge(m, m->adjacent_direction)) continue;
+        int a0 = vertical ? node->tl.x : node->tl.y, a1 = vertical ? node->br.x : node->br.y;
+        int b0 = vertical ? m->tl.x : m->tl.y, b1 = vertical ? m->br.x : m->br.y;
+        if (ranges_overlap(a0, a1, b0, b1)) return m;
+    }
+    return NULL;
+}
+
+// The far side of the door being prebuilt through (prebuild_neighbors sets it): the room is only
+// mapped if Link could walk in there, so an edge that is really an exit to the overworld (or a wall
+// on the other side) does not map an unrelated room.
+static struct xy prebuild_entry_xy;
+static uint8_t prebuild_entry_dir;
+
+// Doorway tiles: the walkways between rooms (0x80-0x9F) and locked doors (0xF0-0xF8), as the edge
+// scan in ap_map_add_nodes_to_screen reads them.
+static bool
+is_doorway_attr(uint8_t attr) {
+    return (attr >= 0x80 && attr <= 0x9F) || (attr >= 0xF0 && attr <= 0xF8);
+}
+
+// A doorway to the next room in the grid; 0x8E-0x8F are exits to the overworld.
+static bool
+leads_to_room(uint8_t attr) {
+    return is_doorway_attr(attr) && attr != 0x8E && attr != 0x8F;
+}
+
+static bool
+prebuild_entry_walkable(void) {
+    for (int px = 8; px <= AP_DOOR_EDGE_GAP + 16; px += 8) {
+        struct xy xy = game_to_indoor(XYOP2(indoor_to_game(prebuild_entry_xy), +, XYOP1(dir_dxy[prebuild_entry_dir], * px)), prebuild_entry_xy.x & 0x200);
+        if (is_doorway_attr(ap_map_attr_from_ram(xy))) return true;
+    }
+    return false;
+}
+
+void
+ap_map_prebuild_here(void) {
+    struct xy tl, br;
+    ap_map_bounds(&tl, &br);
+    if (!XYINDOORS(tl) || map_screens[XYMAPSCREEN(tl)] != NULL) return;
+    if (!prebuild_entry_walkable()) {
+        LOG("Not prebuilding room %#x: no way in at " PRIXY, *ap_ram.dungeon_room, PRIXYF(prebuild_entry_xy));
+        return;
+    }
+    create_screens(tl, br, false);
+    LOGB("Prebuilt room %#x before entering it", *ap_ram.dungeon_room);
+    ap_map_link_transitions();
+}
+
+// Link indoor screen-edge transitions to the mapped screen across the edge, both ways, as walking
+// through them would (ap_map_record_transition_from), so routes can be planned through rooms the
+// bot has mapped but not yet walked.
+void
+ap_map_link_transitions(void) {
+    for (size_t i = 0; i < sizeof(map_screens) / sizeof(*map_screens); i++) {
+        struct ap_screen * screen = map_screens[i];
+        if (screen == NULL || XYMAPSCREEN(screen->tl) != i || !XYINDOORS(screen->tl)) continue;
+        for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+            if (node->type != NODE_TRANSITION || node->adjacent_node != NULL) continue;
+            uint8_t dir = node->adjacent_direction;
+            if (dir < DIR_U || dir > DIR_R) continue;
+            struct ap_node * far = facing_transition(node);
+            if (far == NULL) continue;
+            node->adjacent_node = far;
+            far->adjacent_node = node;
+            LOG("Linked transitions by position: %s <-> %s", node->name, far->name);
+        }
+    }
+}
+
+// Room ids next to |room| in the game's 16-wide room grid, by direction (0xFFFF = off the grid).
+static uint16_t
+room_toward(uint16_t room, uint8_t dir) {
+    switch (dir) {
+    case DIR_U: return room >= 0x10 ? room - 0x10 : 0xFFFF;
+    case DIR_D: return room + 0x10 < 0x128 ? room + 0x10 : 0xFFFF;
+    case DIR_L: return (room & 0xF) != 0 ? room - 1 : 0xFFFF;
+    case DIR_R: return (room & 0xF) != 0xF ? room + 1 : 0xFFFF;
+    default: return 0xFFFF;
+    }
+}
+
+bool ap_map_prebuild_enabled = true;
+
+// When Link enters a room, map the rooms its unlinked edge doors lead to before he walks in, and
+// link those doors (roadmap item 6). The host builds each room (prebuild_room); nothing changes in
+// the game.
+void
+ap_map_prebuild_neighbors(void) {
+    static uint16_t last_room = 0xFFFF;
+    if (!*ap_ram.in_building) {
+        last_room = 0xFFFF;
+        return;
+    }
+    uint16_t room = *ap_ram.dungeon_room;
+    if (room == last_room || !ap_map_prebuild_enabled || ap_emu->prebuild_room == NULL) return;
+    last_room = room;
+    bool want[10] = {false};
+    struct xy entry[10];
+    for (size_t i = 0; i < sizeof(map_screens) / sizeof(*map_screens); i++) {
+        struct ap_screen * screen = map_screens[i];
+        if (screen == NULL || XYMAPSCREEN(screen->tl) != i || !XYINDOORS(screen->tl) || screen->dungeon_room != room) continue;
+        for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+            uint8_t dir = node->adjacent_direction;
+            if (node->type != NODE_TRANSITION || node->adjacent_node != NULL || dir < DIR_U || dir > DIR_R) continue;
+            if (!near_room_edge(node, dir) || !leads_to_room(node->tile_attr)) continue;
+            struct xy probe = across_border(node, true);
+            if (map_screens[XYMAPSCREEN(probe)] != NULL || want[dir]) continue;
+            want[dir] = true;
+            entry[dir] = game_to_indoor(XYOP2(indoor_to_game(probe), -, XYOP1(dir_dxy[dir], * 16)), node->tl.x & 0x200);
+        }
+    }
+    for (uint8_t dir = DIR_U; dir <= DIR_R; dir++) {
+        uint16_t next = room_toward(room, dir);
+        if (!want[dir] || next == 0xFFFF) continue;
+        prebuild_entry_xy = entry[dir];
+        prebuild_entry_dir = dir;
+        if (ap_emu->prebuild_room(next) != 0) LOG("Could not prebuild room %#x", next);
+    }
+    ap_map_link_transitions();
 }

@@ -37,7 +37,8 @@ const oweChests = (scan: LedgerScan, inter: RoomInteractables): void => {
     const key = chestKey(chest);
     handled.add(key);
     if (chest.opened || state.done.has(key)) continue;
-    upsertOwed(ledger, key, chest.roomId, blockerFor(key));
+    const needsBigKey = chest.isBig && scan.dungeon !== null && !state.bigKeys.has(scan.dungeon);
+    upsertOwed(ledger, key, chest.roomId, needsBigKey ? `bigkey:${scan.dungeon}` : blockerFor(key));
   }
 };
 
@@ -68,7 +69,7 @@ const updateDungeonLedger = (state: EngineState, obs: SimObservation, targets: S
   const dungeon = dungeonForScreen(state.virtual.screenId);
   const actionable = new Set(targets.map(t => t.key));
   const scan: LedgerScan = {
-    state, ledger, handled: new Set<string>(),
+    state, ledger, dungeon, handled: new Set<string>(),
     blockerFor: (key) => (actionable.has(key) ? undefined : guessBlocker(state, obs, dungeon)),
   };
   oweChests(scan, inter);

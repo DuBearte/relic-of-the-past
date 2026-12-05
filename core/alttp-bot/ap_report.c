@@ -32,7 +32,19 @@ ap_report_tick(void) {
     uint8_t health = *ap_ram.health_current;
     uint8_t state = *ap_ram.link_state;
     if (run.started) {
-        if (health < run.last_health) run.damage += run.last_health - health;
+        if (health < run.last_health) {
+            run.damage += run.last_health - health;
+            // Say what hit Link: the nearest sprite (enemy or projectile) to where he stood.
+            struct xy link = ap_link_xy();
+            int best = -1, best_dist = 1 << 30;
+            for (int i = 0; i < (int) N_SPRITES; i++) {
+                if (ap_sprites[i].type == 0) continue;
+                int d = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
+                if (d < best_dist) { best_dist = d; best = i; }
+            }
+            LOG("hit: -%u/8 heart at " PRIXY " by sprite %#x (%d px away)", run.last_health - health,
+                PRIXYF(link), best >= 0 ? ap_sprites[best].type : 0, best >= 0 ? best_dist : -1);
+        }
         if (module == MODULE_GAME_OVER && run.last_module != MODULE_GAME_OVER) run.deaths++;
         if (state == LINK_STATE_RECVING_ITEM && run.last_link_state != LINK_STATE_RECVING_ITEM) run.items++;
     }

@@ -12,10 +12,12 @@ const WASM_JS = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zel
 const JP10_SHA1 = 'E7E852F0159CE612E3911164878A9B08B3CB9060';
 const COPIER_HEADER = 512;
 const ROM_BANK = 0x8000;
-const MEMFS = { assets: '/zelda3_assets.dat', rom: '/alttp_bot_rom.sfc', map: '/alttp_bot_map.txt', stuck: '/alttp_bot_stuck.txt', states: '/bot_states', start: '/bot_start.sav' };
-const OUT_FILES = { map: 'alttp-bot-map.txt', stuck: 'alttp-bot-stuck-report.txt' };
+const MEMFS = { assets: '/zelda3_assets.dat', rom: '/alttp_bot_rom.sfc', map: '/alttp_bot_map.txt', stuck: '/alttp_bot_stuck.txt', goals: '/goals.txt', states: '/bot_states', start: '/bot_start.sav' };
+const OUT_FILES = { map: 'alttp-bot-map.txt', stuck: 'alttp-bot-stuck-report.txt', goals: 'goals.txt' };
 const CHUNK = 600;
-const SUMMARY_LINE = /^\[bot\] (cheat|run:|coverage:|skipped|saved state|loaded state)/;
+const DEVELOPER_TOOLS = 0x40000000;
+const DUNGEON_ID = 0x040c;
+const SUMMARY_LINE = /^\[bot\] (cheat|run:|coverage:|skipped|saved state|loaded state)|Going to|Reached the requested|No node with game id|Prebuilt room/;
 
 const VALUE_OPTIONS = {
   '--frames': (o, v) => { o.frames = Number(v); },
@@ -32,9 +34,16 @@ const VALUE_OPTIONS = {
   '--state': (o, v) => { o.state = v; },
   '--save-every': (o, v) => { o.saveEvery = Number(v); },
   '--stuck-states': (o, v) => { o.stuckStates = Number(v); },
+  '--warp': (o, v) => { o.warp = v.split(':').map(Number); },
+  '--goto': (o, v) => { o.goto = v.split(':').map(Number); },
 };
 
-const defaults = () => ({ frames: 10000, seed: 1, saveEvery: 0, stuckStates: 8, data: join(homedir(), '.config', 'relic-of-the-past', 'Data'), profile: 'rando', cheats: [], verbose: false });
+const FLAG_OPTIONS = {
+  '--verbose': (o) => { o.verbose = true; },
+  '--no-prebuild': (o) => { o.prebuild = false; },
+};
+
+const defaults = () => ({ prebuild: true, frames: 10000, seed: 1, saveEvery: 0, stuckStates: 8, data: join(homedir(), '.config', 'relic-of-the-past', 'Data'), profile: 'rando', cheats: [], verbose: false });
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 
@@ -42,7 +51,7 @@ const parseArgs = (argv) => {
   const opts = defaults();
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === '--verbose') { opts.verbose = true; continue; }
+    if (FLAG_OPTIONS[flag]) { FLAG_OPTIONS[flag](opts); continue; }
     if (flag === '--help' || flag === '-h') { console.log(readFileSync(join(here, 'README.md'), 'utf8')); process.exit(0); }
     const set = VALUE_OPTIONS[flag];
     if (set === undefined) throw new Error(`unknown option ${flag} (see --help)`);
@@ -133,12 +142,23 @@ const setCheat = (call, spec) => {
   if (!known) throw new Error(`bad --cheat ${spec} (NAME=on|off)`);
 };
 
-const startBot = (call, opts, inputs) => {
+const warpTo = (mod, call, [room, col, row, palace]) => {
+  call('WasmProbeWarpToRoom', room, col, row);
+  if (palace === undefined) return;
+  call('WasmSetGateWord', 0, call('WasmGetGateWord', 0) | DEVELOPER_TOOLS);
+  const wram = call('WasmProbeWramPtr');
+  if (wram === 0) throw new Error('--warp could not reach game memory to set the dungeon');
+  mod.HEAPU8[wram + DUNGEON_ID] = palace;
+};
+
+const startBot = (mod, call, opts, inputs) => {
   call('WasmInitHeadless');
   call('WasmLoadSram');
   if (call('WasmBotSetRomFile', MEMFS.rom) !== 1) throw new Error(`the core could not read ${inputs.rom}`);
   if (inputs.state && call('WasmBotLoadState', MEMFS.start) !== 1) throw new Error(`the core could not load ${inputs.state}`);
+  if (opts.warp) warpTo(mod, call, opts.warp);
   call('WasmBotSeed', opts.seed);
+  call('WasmBotSetPrebuild', opts.prebuild ? 1 : 0);
   if (opts.out) call('WasmBotSaveStuckStates', opts.stuckStates);
   opts.cheats.forEach((spec) => setCheat(call, spec));
   if (call('WasmBotEnable', 1) !== 1) throw new Error('the bot would not start');
@@ -156,6 +176,15 @@ const playFrames = (call, opts) => {
     if (opts.saveEvery > 0 && done % opts.saveEvery === 0) call('WasmBotSaveState', `frame-${String(done).padStart(8, '0')}`);
   }
   return (performance.now() - start) / 1000;
+};
+
+const GOTO_AFTER_FRAMES = 2;
+
+const goThenPlay = (call, opts) => {
+  const first = Math.min(GOTO_AFTER_FRAMES, opts.frames);
+  call('WasmBotRunFrames', first);
+  if (call('WasmBotGoTo', ...opts.goto) !== 1) console.error(`warning: no map node matches --goto ${opts.goto.join(':')}`);
+  return playFrames(call, { ...opts, frames: opts.frames - first });
 };
 
 const writeOutputs = (mod, out, log) => {
@@ -177,8 +206,8 @@ const main = async () => {
   const { mod, call } = await loadCore(opts, log);
   stageFiles(mod, inputs);
   console.log(`rom ${inputs.rom}\nsave ${inputs.sram ?? '(fresh)'}\nmap ${inputs.map ?? '(empty)'}\nseed ${opts.seed}, ${opts.frames} frames`);
-  startBot(call, opts, inputs);
-  const secs = playFrames(call, opts);
+  startBot(mod, call, opts, inputs);
+  const secs = opts.goto ? goThenPlay(call, opts) : playFrames(call, opts);
   call('WasmBotExportMemory');
   console.log(`played ${opts.frames} frames (bot ticked ${call('WasmBotFrame')}) in ${secs.toFixed(1)} s, ${Math.round(opts.frames / Math.max(secs, 1e-3))} frames/s`);
   if (opts.out) writeOutputs(mod, opts.out, log);

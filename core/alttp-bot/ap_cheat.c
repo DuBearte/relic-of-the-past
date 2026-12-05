@@ -18,8 +18,8 @@ static const char * const cheat_names[_AP_CHEAT_MAX] = {
 
 static bool cheat_on[_AP_CHEAT_MAX] = {
     [AP_CHEAT_HEALTH] = true,
-    [AP_CHEAT_BOMBS] = true,
-    [AP_CHEAT_ARROWS] = true,
+    [AP_CHEAT_BOMBS] = false,  // off since roadmap 13 (#22): the bot only plans what it carries
+    [AP_CHEAT_ARROWS] = false,
     [AP_CHEAT_HAMMER] = true,
     [AP_CHEAT_GLOVES] = true,
     [AP_CHEAT_LAMP] = true,

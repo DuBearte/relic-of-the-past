@@ -51,3 +51,41 @@ pnpm bot:run --state /tmp/bot-run/states/frame-00020000.sav --frames 3000 --verb
 
 In the core, these are the bot's `save`/`load` hooks (`BotSave`/`BotLoad` in
 `core/game-hooks/bot_bridge.c`, exported as `WasmBotSaveState`/`WasmBotLoadState`).
+
+## Route questions
+
+`pnpm bot:route` asks the dataset (`packages/navigation/src/route-query`, `findRoute`) whether one screen
+can be reached from another with a given inventory, and if not, what is missing:
+
+```bash
+pnpm bot:route --from ow:0x2c --to room:0x90 --items "Power Glove,Lamp"
+```
+
+Screens are `screen-NNN`, `ow:<overworld area>`, `room:<underworld room>` or a screen name; items are
+names or `item-NNN`. `--keys none` stops assuming every small and big key; `--events` and `--checks`
+list story events and completed checks; `--json` prints the answer as JSON. The answer lists each
+crossing on the route and what it still needs: requirement tokens (`moonpearl`, `lift.2`, ...) and
+items from a connection's own `requirements`. The route needing the fewest blocked crossings wins.
+Answers are only as good as the dataset; see the gaps filed from roadmap item 7.
+
+`--save sram.dat [--slot N]` reads progress from a save (`packages/navigation/src/save-progress`,
+`saveProgress`): small keys held per dungeon, the big keys, and the checks done. Alone it prints them;
+with `--from`/`--to` the route uses them (the keys held instead of assuming every key, and the done
+checks).
+
+## Rooms mapped before entry (roadmap item 6, in progress)
+
+When Link enters an underworld room, the bot maps the rooms its doors lead to before he walks in:
+the core builds each one into game memory with the navigation loader, the bot maps it, and every byte
+of game memory is put back (checked: game memory over 100,000 frames is identical with this on or as
+a build-and-restore only). Doors facing each other across a room or cell border are linked, and nodes
+carry game ids (room or overworld area, and slot or direction). `--no-prebuild` turns it off.
+`--warp ROOM:COL:ROW[:PALACE]` puts Link in a room after loading (a test aid; the palace index sets the
+current dungeon). `--goto ROOM:INDEX:TYPE` sends the bot to the map node with those game ids (an
+underworld room or 0x8000 | overworld area; a chest slot or a direction 1-4 = U D L R; node type 2 =
+chest, 3 = transition), as the app's planner will (roadmap item 9). `goals.txt` (the bot's goal list
+with scores) is written to `--out` too.
+
+Example (roadmap item 6's check): from a state outside the Eastern Palace whose map holds room 0xB9
+only as prebuilt, `--goto 185:1:3` walks in through the entrance, through 0xB9 (never entered) to its
+north door, and maps 0xA9 and its neighbours on the way.

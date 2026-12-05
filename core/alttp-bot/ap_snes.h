@@ -161,6 +161,10 @@ extern bool ap_manual_mode;
     X(inventory_gloves,     uint8_t,   0x7EF354)   \
     X(inventory_sword,      uint8_t,   0x7EF359)   \
     X(inventory_quiver,     uint8_t,   0x7EF377)   \
+    X(inventory_magic,      uint8_t,   0x7EF36E)   \
+    X(inventory_rupees,     uint16_t,  0x7EF360)   \
+    X(bomb_upgrades,        uint8_t,   0x7EF370)   \
+    X(arrow_upgrades,       uint8_t,   0x7EF371)   \
     X(dungeon_bigkeys,      uint16_t,  0x7EF366)   \
     X(dungeon_keys,         uint8_t,   0x7EF37C)   \
     X(dungeon_current_keys, uint8_t,   0x7EF36F)   \

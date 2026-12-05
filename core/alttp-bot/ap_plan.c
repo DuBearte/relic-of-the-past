@@ -7,6 +7,7 @@
 #define AP_PAST_FAIL_PENALTY 3000
 // A block puzzle that has to wait for its room to reload goes after the room's other goals.
 #define AP_ROOM_RESET_PENALTY 1000
+#define AP_KILL_PATH_RETRY_FRAMES 60 // a fight keeps trying to path to its enemy this long
 #define AP_PAST_FAIL_MAX_RUNS 3
 // With the seed's placements known (ap_item_seed_active), every goal but a chest holding a needed
 // item is pushed back by AP_SEED_NEEDED_LEAD, and a chest holding junk by AP_SEED_JUNK_PENALTY more.
@@ -67,6 +68,8 @@ AP_TASK_TYPE_LIST
 static struct ap_goal _ap_goal_list = {.next = &_ap_goal_list, .prev = &_ap_goal_list};
 struct ap_goal * ap_goal_list = &_ap_goal_list;
 static struct ap_goal * ap_active_goal = NULL;
+// The goal the host asked for (ap_plan_goto): taken ahead of the rest while it can be scored.
+static struct ap_goal * ap_forced_goal = NULL;
 static struct ap_task _ap_task_list = {.next = &_ap_task_list, .prev = &_ap_task_list};
 struct ap_task * ap_task_list = &_ap_task_list;
 static bool ap_new_goals = true;
@@ -171,6 +174,9 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node)
         if (goal->node->script->start_item == INVENTORY_BOMBS) {
             ap_req_require(&goal->req, 0, REQUIREMENT_BOMBS);
         }
+        if (goal->node->script->start_item == INVENTORY_BOW) {
+            ap_req_require(&goal->req, 0, REQUIREMENT_BOW); // bow and arrows (#22)
+        }
         if (goal->node->script->type == SCRIPT_KILLALL) {
             ap_req_require(&goal->req, 0, REQUIREMENT_SWORD);
         }
@@ -258,6 +264,9 @@ ap_print_task(const struct ap_task * task)
         break;
     case TASK_BOMB:
         buf += sprintf(buf, " [bomb=%s]", task->node->name);
+        break;
+    case TASK_COLLECT_DROP:
+        buf += sprintf(buf, " [sprite #%u type %#x]", task->item, task->direction);
         break;
     case TASK_HOOKSHOT:
         buf += sprintf(buf, " [%s from " PRIXY " to " PRIXY "]", dir_names[task->direction],
@@ -709,6 +718,21 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             break;
         }
         break;
+    case TASK_COLLECT_DROP:;
+        // A detour to a refill lying nearby (#22). Never fails the goal: if the drop is gone or
+        // out of reach, just carry on with the walk it interrupted.
+        size_t drop = task->item;
+        if (drop >= N_SPRITES || ap_sprites[drop].type != task->direction || !ap_sprites[drop].active)
+            return RC_DONE;
+        if (task->state == 0) {
+            rc = ap_pathfind_sprite(drop);
+            if (rc < 0) return RC_DONE;
+            task->timeout = rc + 32;
+            task->state = 1;
+        }
+        rc = ap_task_follow_targets(task, joypad);
+        if (rc != RC_INPR) return RC_DONE;
+        break;
     case TASK_HOOKSHOT:;
         // The planner only runs while Link is on the ground: it does not see the hook in flight
         // or Link being pulled (state 0x13). It sees the press, then Link standing somewhere.
@@ -827,6 +851,11 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 break;
             }
             if (ap_sprites[target].attrs & SPRITE_ATTR_VBOW) {
+                if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) {
+                    // Only arrows hurt it; come back with a bow and arrows (#22).
+                    ap_req_require(&ap_active_goal->req, 0, REQUIREMENT_BOW);
+                    return RC_FAIL;
+                }
                 if (*ap_ram.current_item != INVENTORY_BOW) {
                     struct ap_task * new_task = ap_task_prepend(); 
                     new_task->type = TASK_SET_INVENTORY;
@@ -849,6 +878,19 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             }
             rc = ap_pathfind_sprite(target);
             if (rc == RC_FAIL) {
+                // Knocked into a spot the pathfinder reads as blocked, or the enemy is passing
+                // a wall: try again for a while before giving up the whole fight.
+                static const struct ap_task * retry_task;
+                static uint32_t retry_since;
+                if (retry_task != task) {
+                    retry_task = task;
+                    retry_since = ap_frame;
+                }
+                if (ap_frame - retry_since < AP_KILL_PATH_RETRY_FRAMES) {
+                    task->state = 0;
+                    task->timeout = 0;
+                    return RC_INPR;
+                }
                 LOG("ap_pathfind_sprite failed");
                 return RC_FAIL;
             }
@@ -1018,6 +1060,10 @@ ap_goal_complete(struct ap_goal * goal)
 {
     assert(goal != NULL);
     LOG(TERM_BOLD("Completed goal: ") TERM_GREEN(PRIGOAL), PRIGOALF(goal));
+    if (goal == ap_forced_goal) {
+        LOGB("Reached the requested node: " PRIGOAL, PRIGOALF(goal));
+        ap_forced_goal = NULL;
+    }
 
     switch (goal->type) {
     case GOAL_PICKUP:
@@ -1082,6 +1128,14 @@ retry_new_goal:;
         if (score < min_score) {
             min_score = score;
             min_goal = goal;
+        }
+    }
+    if (ap_forced_goal != NULL) {
+        int forced = ap_goal_score(ap_forced_goal, GOAL_SCORE_GT_LIMIT);
+        if (forced == GOAL_SCORE_COMPLETE) {
+            ap_goal_complete(ap_forced_goal);
+        } else if (forced != GOAL_SCORE_UNSATISFIABLE && forced != GOAL_SCORE_GT_LIMIT) {
+            min_goal = ap_forced_goal;
         }
     }
     ap_active_goal = min_goal;
@@ -1289,9 +1343,74 @@ ap_try_bomb_through(struct ap_task * task)
     return true;
 }
 
+#define AP_DROP_REACH_PX 64 // detour for a needed refill this close to Link
+#ifndef AP_DROP_RUPEES
+#define AP_DROP_RUPEES 1 // rupees pay for shop restocks
+#endif
+#define AP_DROP_GUARD_PX 48 // ...unless an enemy is this close to it
+
+// Is this refill sprite worth a detour now? Only what the bot is short of (#22).
+static bool
+ap_drop_needed(uint8_t type)
+{
+    switch (type) {
+    case 0xD9: case 0xDA: case 0xDB: // rupees: always useful for shops
+        return AP_DROP_RUPEES && *ap_ram.inventory_rupees < 999;
+    case 0xDC: case 0xDD: case 0xDE: // bombs
+        return *ap_ram.inventory_bombs < 10 + *ap_ram.bomb_upgrades;
+    case 0xE1: case 0xE2: // arrows
+        return ap_ram.inventory_base[INVENTORY_BOW] && *ap_ram.inventory_quiver < 30 + *ap_ram.arrow_upgrades;
+    case 0xDF: case 0xE0: // magic
+        return *ap_ram.inventory_magic < 0x80;
+    default:
+        return false;
+    }
+}
+
+// While walking somewhere, pick up a needed refill lying close by, then carry on.
+static void
+ap_maybe_collect_drop(void)
+{
+    struct ap_task * task = LL_PEEK(ap_task_list);
+    if (task == NULL || (task->type != TASK_GOTO_POINT && task->type != TASK_TRANSITION))
+        return;
+    struct xy link = ap_link_xy();
+    struct ap_screen * screen = ap_update_map_screen(false);
+    if (screen == NULL) return;
+    static uint8_t skip_type[N_SPRITES];
+    static uint32_t skip_until[N_SPRITES];
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        uint8_t type = ap_sprites[i].type;
+        if (type == 0 || !ap_sprites[i].active || !ap_drop_needed(type)) continue;
+        if (skip_type[i] == type && ap_frame < skip_until[i]) continue;
+        if (!XYIN(ap_sprites[i].tl, screen->tl, screen->br)) continue;
+        if (XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) > AP_DROP_REACH_PX) continue;
+        // Not while an enemy guards it: the detour would walk into it (#19).
+        bool guarded = false;
+        for (size_t j = 0; j < N_SPRITES && !guarded; j++) {
+            if (ap_sprites[j].type == 0 || !ap_sprites[j].active || !(ap_sprites[j].attrs & SPRITE_ATTR_ENMY)) continue;
+            struct xy mid = XY((ap_sprites[i].tl.x + ap_sprites[i].br.x) / 2, (ap_sprites[i].tl.y + ap_sprites[i].br.y) / 2);
+            guarded = XYL1BOXDIST(mid, ap_sprites[j].tl, ap_sprites[j].br) <= AP_DROP_GUARD_PX;
+        }
+        if (guarded) continue;
+        // One try per drop: if it does not work out, leave it for a while.
+        skip_type[i] = type;
+        skip_until[i] = ap_frame + 600;
+        task->state = 0; // the interrupted walk plans again afterwards
+        struct ap_task * new_task = ap_task_prepend();
+        new_task->type = TASK_COLLECT_DROP;
+        new_task->item = (uint8_t) i;
+        new_task->direction = type;
+        snprintf(new_task->name, sizeof new_task->name, "collect drop");
+        LOG("Collecting drop %#x (sprite #%zu) on the way", type, i);
+        return;
+    }
+}
+
 void
 ap_plan_evaluate(uint16_t * joypad)
 {
+    ap_maybe_collect_drop();
     // Each pass finishes or fails a task, or waits. A frame never needs many: past the cap the
     // planner is going round in circles, so stop for this frame instead of hanging the game.
     for (int pass = 0;; pass++) {
@@ -1358,4 +1477,48 @@ done:;
 void
 ap_plan_init()
 {
+}
+
+struct goto_search {
+    uint16_t room;
+    uint8_t index;
+    uint8_t type;
+    struct ap_node * found;
+};
+
+// Several nodes can share game ids (a room's door and stairs both face up); a transition that does
+// not lead anywhere known yet is preferred, since walking to it finds something new.
+static void
+goto_find(const struct ap_screen * screen, void * ctx) {
+    struct goto_search * q = ctx;
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->game_room != q->room || node->game_index != q->index || node->type != q->type) continue;
+        if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
+    }
+}
+
+// Go to the node with these game ids (ap_map.h: room or AP_GAME_ROOM_OW | area, slot or direction,
+// node type): a chest is opened, a transition is walked to and through. The host's planner picks
+// checks this way (roadmap item 9). Returns 0, or -1 when the map has no such node.
+int
+ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
+    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type };
+    ap_map_for_each_screen(goto_find, &q);
+    if (q.found == NULL) {
+        LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
+        return -1;
+    }
+    enum ap_goal_type type = q.found->type == NODE_CHEST ? GOAL_CHEST : GOAL_EXPLORE;
+    struct ap_goal * goal = NULL;
+    for (struct ap_goal * g = ap_goal_list->next; g != ap_goal_list; g = g->next) {
+        if (g->node == q.found) goal = g;
+    }
+    if (goal == NULL) goal = ap_goal_add(type, q.found);
+    if (goal == NULL) return -1;
+    ap_forced_goal = goal;
+    ap_active_goal = NULL;
+    ap_new_goals = true;
+    ap_manual_mode = false;
+    LOGB("Going to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
+    return 0;
 }
