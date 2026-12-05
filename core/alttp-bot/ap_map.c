@@ -536,6 +536,7 @@ ap_map_tick() {
         ap_map_add_sprite_nodes_to_screen(screen);
         //ap_map_screen_update_distances(screen);
     }
+    ap_map_add_kill_nodes_to_screen(screen);
 }
 
 void

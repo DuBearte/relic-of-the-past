@@ -223,6 +223,9 @@ ap_pathfind_sprite(size_t sprite_idx);
 
 int
 ap_set_script(const struct ap_script * script);
+// Boss rooms (roadmap 15, #24): ap_map_nodes.c.
+bool ap_room_boss_beaten(const struct ap_screen * screen);
+bool ap_room_is_boss_room(const struct ap_screen * screen);
 
 int
 ap_map_record_transition_from(struct ap_node * src_node);

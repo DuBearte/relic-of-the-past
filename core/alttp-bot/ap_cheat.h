@@ -20,6 +20,7 @@ enum ap_cheat {
     AP_CHEAT_TELEPORT,    // move a stuck Link to a walkable spot (ap_stuck.c nudge_link)
     AP_CHEAT_INTRO_SKIP,  // jump the story to Open mode's start (game-hooks/bot_bridge.c)
     AP_CHEAT_SEED_READ,   // read the seed's chest items ahead of opening them (ap_item.c)
+    AP_CHEAT_BIGKEYS,     // every dungeon's big key (alttp.c); off by default, a test switch
     _AP_CHEAT_MAX,
 };
 

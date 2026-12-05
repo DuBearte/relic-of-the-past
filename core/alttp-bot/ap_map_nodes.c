@@ -15,50 +15,8 @@ static const struct ap_script ap_scripts[] = {
         .type = SCRIPT_SEQUENCE,
         .name = "Blind's House Block Puzzle",
     },
-    {
-        .start_tl = XY(0x52f8, 0x0e60),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLDROPS,
-        .name = "HC kill guard for key",
-    },
-    /*
-    {
-        .start_tl = XY(0x4878, 0x0fb0),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "HC kill green guard for doors",
-    },
-    {
-        .start_tl = XY(0x4950, 0x0f80),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "HC kill blue guard for door",
-    },
-    */
-    {
-        .start_tl = XY(0x4250, 0x1060),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLDROPS,
-        .name = "HC kill miniboss free Zelda",
-    },
-    {
-        .start_tl = XY(0x4330, 0x1880),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLDROPS,
-        .name = "AgTower small key",
-    },
-    {
-        .start_tl = XY(0x4278, 0x173C),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLDROPS,
-        .name = "AgTower small key 2",
-    },
+    // Kill rooms, key carriers and bosses are no longer listed here: ap_map_add_kill_nodes_to_screen
+    // makes their goals from what is in the room (roadmap 15, #24).
     {
         .start_tl = XY(0x4190, 0x0958),
         .start_item = -1,
@@ -74,57 +32,11 @@ static const struct ap_script ap_scripts[] = {
         .name = "AgTower open curtain",
     },
     {
-        .start_tl = XY(0x4278, 0x05C8),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "AgTower boss",
-    },
-    {
         .start_tl = XY(0x0058, 0x0681),
         .start_item = -1,
         .sequence = "DDDDDD",
         .type = SCRIPT_SEQUENCE,
         .name = "Jump into Kak well",
-    },
-    /*
-    {
-        .start_tl = XY(0x5a78, 0x25c0),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "Mini Moldorm Cave",
-    },
-    */
-    /*
-    {
-        .start_tl = XY(0x8278, 0x1580),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "EP Stalfos Room",
-    },
-    */
-    {
-        .start_tl = XY(0x8af8, 0x1390),
-        .start_item = -1,
-        .sequence = NULL,
-        .type = SCRIPT_KILLDROPS,
-        .name = "EP Igor Key",
-    },
-    {
-        .start_tl = XY(0x8378, 0x19B8),
-        .start_item = INVENTORY_BOW,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "EP Armos Knights Boss",
-    },
-    {
-        .start_tl = XY(0x83c0, 0x1b80),
-        .start_item = INVENTORY_BOW,
-        .sequence = NULL,
-        .type = SCRIPT_KILLALL,
-        .name = "EP Red Igor Room",
     },
     /* Need to bring old man to "door 0x30"
     {
@@ -610,6 +522,119 @@ void ap_map_add_scripts_to_screen(struct ap_screen * screen) {
 
         ap_screen_add_raw_node(screen, new_node);
     }
+}
+
+// Roadmap 15 (#24): kill goals made from what is in a room, in place of hand-placed scripts.
+static const struct ap_script ap_script_kill_key = {
+    .start_item = -1, .type = SCRIPT_KILLDROPS, .name = "kill key carrier",
+};
+static const struct ap_script ap_script_kill_boss = {
+    .start_item = -1, .type = SCRIPT_KILLALL, .name = "kill boss",
+};
+static const struct ap_script * const ap_kill_scripts[] = { &ap_script_kill_key, &ap_script_kill_boss };
+
+static bool
+ap_sprite_is_boss(uint8_t type) {
+    switch (type) {
+    case 0x09: // Moldorm
+    case 0x53: // Armos Knights
+    case 0x54: // Lanmolas
+    case 0x7A: // Agahnim
+    case 0x88: // Mothula
+    case 0x8C: // Arrghus
+    case 0x92: // Helmasaur King
+    case 0xA2: // Kholdstare
+    case 0xBD: // Vitreous
+    case 0xCB: // Trinexx
+    case 0xCE: // Blind
+        return true;
+    default:
+        return false;
+    }
+}
+
+// The room's "boss beaten" flag: 0x8000 of its save word, set when the boss dies (zelda3
+// RoomTag_GetHeartForPrize and RoomTag_Agahnim wait on it).
+bool
+ap_room_boss_beaten(const struct ap_screen * screen) {
+    uint16_t state = ap_ram.sram_room_state[screen->dungeon_room];
+    if (screen->dungeon_room == *ap_ram.dungeon_room)
+        state = *ap_ram.room_state;
+    return state & 0x8000;
+}
+
+bool
+ap_room_is_boss_room(const struct ap_screen * screen) {
+    for (size_t t = 0; t < 2; t++) {
+        const struct ap_room_tag * tag = screen->room_tags[t];
+        if (tag != NULL && (tag->action == ROOM_ACTION_CLEAR_LEVEL || tag->result == ROOM_RESULT_CLEAR_LEVEL))
+            return true;
+    }
+    return false;
+}
+
+static void
+ap_screen_add_kill_node(struct ap_screen * screen, const struct ap_script * script, struct xy at) {
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->type == NODE_SCRIPT && node->script == script)
+            return;
+    }
+    struct ap_node * new_node = NONNULL(calloc(1, sizeof *new_node));
+    new_node->type = NODE_SCRIPT;
+    new_node->tl = at;
+    new_node->br = XYOP1(at, +15);
+    new_node->script = script;
+    snprintf(new_node->name, sizeof new_node->name, "Script: %s", script->name);
+    LOGB("Room %s needs a fight: %s at " PRIXY, screen->name, script->name, PRIXYF(at));
+    ap_screen_add_raw_node(screen, new_node);
+}
+
+// Run each frame for the room Link is in: an enemy carrying a key, or a boss not yet beaten, gets a
+// kill goal. The goal's node is where Link stands (on plain floor, so not in a doorway), which is
+// a spot the planner can walk back to.
+void
+ap_map_add_kill_nodes_to_screen(struct ap_screen * screen) {
+    if (screen == NULL || !XYINDOORS(screen->tl))
+        return;
+    struct xy link = ap_link_xy();
+    if (!XYIN(link, screen->tl, screen->br))
+        return;
+    if (ap_map_attr(link) != 0 || ap_map_attr(XYOP2(link, +, XY(15, 0))) != 0
+            || ap_map_attr(XYOP2(link, +, XY(0, 15))) != 0 || ap_map_attr(XYOP2(link, +, XY(15, 15))) != 0)
+        return;
+
+    bool key_carrier = false;
+    bool boss = ap_room_is_boss_room(screen);
+    for (size_t i = 0; i < 16; i++) {
+        if (!ap_sprites[i].active || !XYIN(ap_sprites[i].tl, screen->tl, screen->br))
+            continue;
+        if (ap_sprites[i].drop != 0 && (ap_sprites[i].attrs & SPRITE_ATTR_ENMY))
+            key_carrier = true;
+        if (ap_sprite_is_boss(ap_sprites[i].type))
+            boss = true;
+    }
+    if (key_carrier)
+        ap_screen_add_kill_node(screen, &ap_script_kill_key, link);
+    if (boss && !ap_room_boss_beaten(screen))
+        ap_screen_add_kill_node(screen, &ap_script_kill_boss, link);
+}
+
+// A map file keeps generated kill nodes by name; bring them back on import (a beaten boss's stays
+// gone). Returns false for a name that is not one of them.
+bool
+ap_map_restore_kill_node(struct ap_screen * screen, const char * name, struct xy at) {
+    for (size_t i = 0; i < ARRAYLEN(ap_kill_scripts); i++) {
+        const struct ap_script * script = ap_kill_scripts[i];
+        char want[sizeof ((struct ap_node *) 0)->name];
+        snprintf(want, sizeof want, "Script: %s", script->name);
+        if (strcmp(name, want) != 0)
+            continue;
+        if (script == &ap_script_kill_boss && ap_room_boss_beaten(screen))
+            return true;
+        ap_screen_add_kill_node(screen, script, at);
+        return true;
+    }
+    return false;
 }
 
 void ap_map_add_constants_to_screen(struct ap_screen * screen) {
