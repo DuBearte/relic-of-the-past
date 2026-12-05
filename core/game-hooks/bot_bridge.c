@@ -16,7 +16,9 @@
 // The bot is off until WasmBotEnable(1). Off, BotBridge_FilterInput returns its input unchanged.
 #include "game_hooks_internal.h"
 #include <stdlib.h>
+#include <sys/stat.h>
 #include "../alttp-bot/alttp_public.h"
+#include "../alttp-bot/ap_cheat.h"
 #include "src/load_gfx.h"
 #include "dungeon_item_ids.h"
 
@@ -101,9 +103,66 @@ static uint8_t *BotBase(uint32_t addr) {
   return g_bot_zeroes;
 }
 
-// Save states belong to the app's own slots; the bot's named snapshots are not supported.
-static int BotSave(const char *filename) { return -1; }
-static int BotLoad(const char *filename) { return -1; }
+// The bot's named snapshots: a whole game state, written through the core's own save-state code
+// (a spare slot, then renamed) so loading one runs the same fix-ups as the app's Load State
+// (WasmLoadState). A bare name goes to BOT_STATE_DIR/<name>.sav; a name with a slash is a path.
+// Next to each state the bot's map and stuck report at that moment are written (<path>.map,
+// <path>.stuck), so a run can start from the state with what the bot knew then; the bot's own
+// stuck-<frame> states skip them (the run's final map serves). 0 on success.
+#define BOT_STATE_DIR "/bot_states"
+#define BOT_STATE_SLOT 99
+#define BOT_STATE_SLOT_FILE "saves/save99.sav"
+void WasmLoadState(int slot);
+
+static void BotStatePath(char *out, size_t size, const char *name) {
+  if (strchr(name, '/') != NULL) {
+    snprintf(out, size, "%s", name);
+  } else {
+    mkdir(BOT_STATE_DIR, 0777);
+    snprintf(out, size, BOT_STATE_DIR "/%s.sav", name);
+  }
+}
+
+static int BotSave(const char *name) {
+  char path[256], extra[272];
+  BotStatePath(path, sizeof path, name);
+  mkdir("saves", 0777);
+  SaveLoadSlot(kSaveLoad_Save, BOT_STATE_SLOT);
+  if (rename(BOT_STATE_SLOT_FILE, path) != 0)
+    return -1;
+  if (g_bot_initialized && strncmp(name, "stuck-", 6) != 0) {
+    snprintf(extra, sizeof extra, "%s.map", path);
+    ap_map_export(extra);
+    snprintf(extra, sizeof extra, "%s.stuck", path);
+    ap_stuck_export(extra);
+  }
+  printf("[bot] saved state %s\n", path);
+  return 0;
+}
+
+static int BotLoad(const char *name) {
+  char path[256];
+  BotStatePath(path, sizeof path, name);
+  FILE *in = fopen(path, "rb");
+  if (in == NULL)
+    return -1;
+  mkdir("saves", 0777);
+  FILE *out = fopen(BOT_STATE_SLOT_FILE, "wb");
+  if (out == NULL) {
+    fclose(in);
+    return -1;
+  }
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+    fwrite(buf, 1, n, out);
+  fclose(in);
+  fclose(out);
+  WasmLoadState(BOT_STATE_SLOT);
+  remove(BOT_STATE_SLOT_FILE);
+  printf("[bot] loaded state %s\n", path);
+  return 0;
+}
 
 // Relic's grant ids, as armed in the chest override table (item_overrides.c), translated into the
 // alttpr receive ids the bot's item model was written for. Native ids (below 0x4C) are the same in
@@ -155,7 +214,44 @@ static int BotSeedChestItem(uint16_t room, uint8_t slot, int *palace) {
   return BotSeedAlttprId(GameHook_PeekChestOverride(room, slot), palace);
 }
 
+// The game's totals for the bot's coverage report, from the core's own tables: overworld areas from
+// the small/large area table (a large area takes four indexes: its own, +1, +8, +9), the room ids
+// of the room layout table (0x000-0x127; the entries after them are blank padding, and which of the
+// rest are unused is not recorded anywhere, so every id counts), and the chest table (room id, low
+// 15 bits; a chest's slot is its order among that room's entries).
+#define BOT_GAME_ROOMS 0x128
+static int BotGameTotals(struct ap_game_totals *out) {
+  memset(out->area_head, 0xff, sizeof out->area_head);
+  for (int i = 0; i < AP_GAME_AREAS && i < (int)kOverworldMapIsSmall_SIZE; i++) {
+    if (out->area_head[i] != 0xff)
+      continue;
+    out->area_head[i] = (uint8)i;
+    if (!kOverworldMapIsSmall[i]) {
+      static const int kParts[] = { 1, 8, 9 };
+      for (int k = 0; k < 3; k++)
+        if (i + kParts[k] < AP_GAME_AREAS)
+          out->area_head[i + kParts[k]] = (uint8)i;
+    }
+  }
+  memset(out->room_used, 0, sizeof out->room_used);
+  int n_rooms = (int)(kDungeonRoomOffs_SIZE / sizeof(uint16));
+  for (int r = 0; r < n_rooms && r < BOT_GAME_ROOMS; r++)
+    out->room_used[r] = 1;
+  out->n_chests = 0;
+  for (uint32 i = 0; i + 3 <= kDungeonRoomChests_SIZE && out->n_chests < AP_GAME_CHESTS_MAX; i += 3) {
+    uint16 room = WORD(kDungeonRoomChests[i]) & 0x7fff;
+    uint8 slot = 0;
+    for (int k = 0; k < out->n_chests; k++)
+      slot += out->chest_room[k] == room;
+    out->chest_room[out->n_chests] = room;
+    out->chest_slot[out->n_chests] = slot;
+    out->n_chests++;
+  }
+  return 0;
+}
+
 static struct ap_snes9x g_bot_emu = {
+  .game_totals = BotGameTotals,
   .base = BotBase,
   .seed_chest_item = BotSeedChestItem,
   .save = BotSave,
@@ -240,9 +336,11 @@ int WasmBotSetRomFile(const char *path) {
 // Uncle gone from the house (flag 0x10). Uncle's own flag (0x01) stays clear, so he still waits in
 // the secret passage with his item. A follower left from the intro (Zelda's telepathy, 5, or Zelda
 // herself, 1) is dropped. The new state shows from the next area load.
+// Behind the intro_skip cheat switch (ap_cheat.h); off, the bot plays the rainy-night intro.
 static void BotSkipIntro(void) {
-  if (sram_progress_indicator >= 2)
+  if (sram_progress_indicator >= 2 || !ap_cheat_on(AP_CHEAT_INTRO_SKIP))
     return;
+  ap_cheat_count(AP_CHEAT_INTRO_SKIP);
   sram_progress_indicator = 2;
   sram_progress_flags |= 0x10;
   if (follower_indicator == 1 || follower_indicator == 5)
@@ -280,10 +378,55 @@ EMSCRIPTEN_KEEPALIVE
 int WasmBotExportMemory(void) {
   if (!g_bot_initialized || g_bot_frame == 0)
     return 0;
+  ap_cheat_print();
+  ap_report_print();
   ap_map_export(AP_MAP_FILE ".tmp");
   ap_stuck_export(AP_STUCK_FILE ".tmp");
   return rename(AP_MAP_FILE ".tmp", AP_MAP_FILE) == 0 && rename(AP_STUCK_FILE ".tmp", AP_STUCK_FILE) == 0 ? 1 : 0;
 }
+
+// Turn one of the bot's cheats on or off by name (ap_cheat.c: health, bombs, arrows, hammer,
+// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, or all). 0 for an unknown name.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotSetCheat(const char *name, int on) { return ap_cheat_set(name, on != 0) ? 1 : 0; }
+
+// One line per cheat: its name, on or off, and how often it changed something this run.
+EMSCRIPTEN_KEEPALIVE
+const char *WasmBotCheatReport(void) {
+  static char report[1024];
+  ap_cheat_report(report, sizeof report);
+  return report;
+}
+
+// The headless runner (tooling/bot-runner): run |frames| game frames on the bot's input alone, with
+// nothing drawn and no wall-clock pacing. Returns the frames run.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotRunFrames(int frames) {
+  for (int i = 0; i < frames; i++)
+    ZeldaRunFrame(BotBridge_FilterInput(0));
+  return frames;
+}
+
+// Seed the bot's own random choices (its retry directions), so a run repeats exactly. The game's
+// randomness lives in WRAM and already repeats from the same start.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSeed(unsigned seed) { srand(seed); }
+
+// Frames the bot has ticked this run.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotFrame(void) { return (int)g_bot_frame; }
+
+// Save a state named stuck-<frame> at the first failure of each goal, at most |max| per run (0, the
+// default, saves none). For the headless runner; each state is a file in BOT_STATE_DIR.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSaveStuckStates(int max) { ap_stuck_save_states(max); }
+
+// Save or load a bot snapshot by name or path (see BotSave). 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotSaveState(const char *name) { return BotSave(name) == 0 ? 1 : 0; }
+
+EMSCRIPTEN_KEEPALIVE
+int WasmBotLoadState(const char *name) { return BotLoad(name) == 0 ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE
 int WasmBotIsEnabled(void) { return g_bot_enabled ? 1 : 0; }

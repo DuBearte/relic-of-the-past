@@ -7,6 +7,23 @@ extern "C" {
 
 #include <stdint.h>
 
+// The game's own totals, for the bot's coverage report (ap_report.c). The host fills them from the
+// game's tables. Area and room indexes are the game's (overworld area 0x00-0x7F, underworld room).
+#define AP_GAME_AREAS 0x80
+#define AP_GAME_ROOMS 0x140
+#define AP_GAME_CHESTS_MAX 256
+struct ap_game_totals {
+    // The area each overworld area index belongs to (a large area's four indexes share its top-left
+    // one), or 0xFF for an index that is no area.
+    uint8_t area_head[AP_GAME_AREAS];
+    // Rooms with their own layout in the game data.
+    uint8_t room_used[AP_GAME_ROOMS];
+    // Every chest in the game's chest table, in table order: its room and its index in that room.
+    uint16_t chest_room[AP_GAME_CHESTS_MAX];
+    uint8_t chest_slot[AP_GAME_CHESTS_MAX];
+    int n_chests;
+};
+
 struct ap_snes9x {
     uint8_t * (*base)(uint32_t addr);
     int (*save)(const char * filename);
@@ -18,6 +35,8 @@ struct ap_snes9x {
     // item, |palace| gets the dungeon it belongs to (palace index), else -1. Called with room
     // 0xFFFF it returns >= 0 when the seed's placements are available at all.
     int (*seed_chest_item)(uint16_t room, uint8_t slot, int * palace);
+    // Optional (NULL = no coverage report): fill |out| with the game's totals; 0 on success.
+    int (*game_totals)(struct ap_game_totals * out);
 };
 
 // in ap_snes.c
@@ -31,6 +50,10 @@ void ap_tick(uint32_t frame, uint16_t * joypad);
 // in ap_map.c and ap_stuck.c
 void ap_map_export(const char * filename);
 void ap_stuck_export(const char * filename);
+// in ap_stuck.c: save a game state at the first failure of each goal, at most |max| per run
+void ap_stuck_save_states(int max);
+// in ap_report.c: print the run report and the coverage report (map against the game's totals)
+void ap_report_print(void);
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included
 void ap_plan_resume(void);
 

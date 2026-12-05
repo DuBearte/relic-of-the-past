@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ap_stuck.h"
+#include "ap_cheat.h"
+#include "ap_report.h"
 #include "ap_macro.h"
 #include "ap_map.h"
 #include "ap_plan.h"
@@ -78,6 +80,28 @@ find_or_add(const char * goal) {
     return e;
 }
 
+// With ap_stuck_save_states(n), the first failure of each goal in a run saves a game state named
+// stuck-<frame> (BotSave), so the spot can be replayed from that file; at most n per run. Off by
+// default (the app keeps no such files).
+static int stuck_states_max;
+
+void
+ap_stuck_save_states(int max) {
+    stuck_states_max = max;
+}
+
+static void
+save_stuck_state(const char * goal_text) {
+    static int saved;
+    if (saved >= stuck_states_max || ap_emu == NULL || ap_emu->save == NULL) return;
+    char name[32];
+    snprintf(name, sizeof name, "stuck-%08lu", (unsigned long) ap_frame);
+    if (ap_emu->save(name) == 0) {
+        saved++;
+        LOGB("Stuck: saved state %s for goal %s", name, goal_text);
+    }
+}
+
 void
 ap_stuck_record(const struct ap_goal * goal, const struct ap_task * task) {
     char goal_text[160];
@@ -85,9 +109,11 @@ ap_stuck_record(const struct ap_goal * goal, const struct ap_task * task) {
     struct ap_stuck_entry * e = find_or_add(goal_text);
     if (e == NULL) return;
     e->fails++;
+    ap_report_goal_failed(!e->seen_this_run);
     if (!e->seen_this_run) {
         e->seen_this_run = true;
         e->runs++;
+        save_stuck_state(goal_text);
     }
     e->quiet_runs = 0;
     copy_field(e->task, sizeof e->task, task != NULL ? ap_print_task(task) : "-");
@@ -198,6 +224,10 @@ spot_walkable(struct xy at, struct xy tl, struct xy br) {
 // Last resort: move Link to the nearest walkable spot, as the bot's other cheats do with RAM.
 static bool
 nudge_link(struct xy link) {
+    if (!ap_cheat_on(AP_CHEAT_TELEPORT)) {
+        LOGB("Unstuck: teleport cheat is off; Link stays at " PRIXY, PRIXYF(link));
+        return false;
+    }
     struct xy tl, br;
     ap_map_bounds(&tl, &br);
     for (int r = 8; r <= AP_UNSTICK_NUDGE_RANGE; r += 4) {
@@ -207,6 +237,7 @@ nudge_link(struct xy link) {
                 if (!spot_walkable(XY(link.x + dx, link.y + dy), tl, br)) continue;
                 *(uint16_t *) (uintptr_t) ap_ram.link_x = CAST16(*ap_ram.link_x + dx);
                 *(uint16_t *) (uintptr_t) ap_ram.link_y = CAST16(*ap_ram.link_y + dy);
+                ap_cheat_count(AP_CHEAT_TELEPORT);
                 LOGB("Unstuck: moved Link by (%d, %d) to a walkable spot", dx, dy);
                 return true;
             }

@@ -1,0 +1,53 @@
+# Headless bot runner
+
+Plays the game with the ALttP bot in Node, with no window, no audio and no frame pacing (as fast
+as the CPU allows, about 2,000 frames a second), then exits. It uses the WASM core the app runs
+(`apps/desktop/public/wasm`, built by `node core/wasm-build/build.mjs`).
+
+```bash
+pnpm bot:run --frames 20000 --rom "path/to/Japan 1.0.sfc" --out /tmp/bot-run
+```
+
+The app's data folder is only read, never written, so a run can go alongside the app.
+Same inputs and the same seed give the same run, frame for frame.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--frames N` | frames to play | 10000 |
+| `--seed N` | the bot's own random seed | 1 |
+| `--data DIR` | the app's data folder | `~/.config/relic-of-the-past/Data` |
+| `--rom FILE` | ROM the bot reads its tables from | Japan 1.0 in `DATA/roms`, else the first `.sfc` |
+| `--assets FILE` | zelda3 assets blob | first `.dat` in `DATA/assets` |
+| `--profile NAME` | start from this profile's `saves/sram.dat`; `none` = fresh SRAM | `rando` |
+| `--sram FILE` | start from this `sram.dat` instead | |
+| `--map FILE` | the bot's map to start from; `none` = empty | `DATA/bot/alttp-bot-map.txt` |
+| `--stuck FILE` | the stuck report to start from; `none` = empty | `DATA/bot/alttp-bot-stuck-report.txt` |
+| `--out DIR` | write the run's map, stuck report and full log here | nothing written |
+| `--cheat NAME=on\|off` | switch a bot cheat (repeatable; `all` for every one) | |
+| `--verbose` | print every core and bot log line | summary only |
+
+The bot's ROM tables are Japan 1.0 addresses; with another ROM it can stop on an assertion.
+Randomizer chest overrides are not loaded, so the run plays vanilla item placements.
+The run ends by printing one `[bot] cheat` line per cheat with how often it fired, the run report
+(`[bot] run:` frames, checks collected, rooms and areas seen, damage, deaths, failed goals) and the
+coverage report (`[bot] coverage:` overworld areas, underworld rooms and chests in the map, "x of y"
+against the game's own tables).
+
+## Save states and replaying a stuck spot
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--state FILE` | start from this game state; `FILE.map` and `FILE.stuck` are used when present | |
+| `--save-every N` | save a state every N frames to `OUT/states/frame-<frame>.sav` (needs `--out`) | off |
+| `--stuck-states N` | with `--out`, save a state at the first failure of each goal, at most N | 8 |
+
+With `--out`, the first time a goal fails in a run the bot saves `OUT/states/stuck-<frame>.sav`, and
+`--save-every` adds `frame-<frame>.sav` with the bot's map and stuck report beside it (`.map`, `.stuck`).
+To replay a stuck spot, start a run from one of those files, as many times as needed:
+
+```bash
+pnpm bot:run --state /tmp/bot-run/states/frame-00020000.sav --frames 3000 --verbose
+```
+
+In the core, these are the bot's `save`/`load` hooks (`BotSave`/`BotLoad` in
+`core/game-hooks/bot_bridge.c`, exported as `WasmBotSaveState`/`WasmBotLoadState`).

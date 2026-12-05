@@ -1,0 +1,1559 @@
+#include "ap_map_internal.h"
+
+static const struct ap_script ap_scripts[] = {
+    {
+        .start_tl = XY(0x9af8, 0x21c0),
+        .start_item = -1,
+        .sequence = "^^<^v>>^<^",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Dam Chest Block Puzzle",
+    },
+    {
+        .start_tl = XY(0xaaf0, 0x2340),
+        .start_item = INVENTORY_BOMBS,
+        .sequence = "Yvvv>v<vv^^>>>vv<UA>^^<<<^<<vvv>vv>>>>>",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Blind's House Block Puzzle",
+    },
+    {
+        .start_tl = XY(0x52f8, 0x0e60),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLDROPS,
+        .name = "HC kill guard for key",
+    },
+    /*
+    {
+        .start_tl = XY(0x4878, 0x0fb0),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "HC kill green guard for doors",
+    },
+    {
+        .start_tl = XY(0x4950, 0x0f80),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "HC kill blue guard for door",
+    },
+    */
+    {
+        .start_tl = XY(0x4250, 0x1060),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLDROPS,
+        .name = "HC kill miniboss free Zelda",
+    },
+    {
+        .start_tl = XY(0x4330, 0x1880),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLDROPS,
+        .name = "AgTower small key",
+    },
+    {
+        .start_tl = XY(0x4278, 0x173C),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLDROPS,
+        .name = "AgTower small key 2",
+    },
+    {
+        .start_tl = XY(0x4190, 0x0958),
+        .start_item = -1,
+        .sequence = "<<>",
+        .type = SCRIPT_SEQUENCE,
+        .name = "AgTower push statues",
+    },
+    {
+        .start_tl = XY(0x4278, 0x063D),
+        .start_item = -1,
+        .sequence = "UB><",
+        .type = SCRIPT_SEQUENCE,
+        .name = "AgTower open curtain",
+    },
+    {
+        .start_tl = XY(0x4278, 0x05C8),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "AgTower boss",
+    },
+    {
+        .start_tl = XY(0x0058, 0x0681),
+        .start_item = -1,
+        .sequence = "DDDDDD",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Jump into Kak well",
+    },
+    /*
+    {
+        .start_tl = XY(0x5a78, 0x25c0),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "Mini Moldorm Cave",
+    },
+    */
+    /*
+    {
+        .start_tl = XY(0x8278, 0x1580),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "EP Stalfos Room",
+    },
+    */
+    {
+        .start_tl = XY(0x8af8, 0x1390),
+        .start_item = -1,
+        .sequence = NULL,
+        .type = SCRIPT_KILLDROPS,
+        .name = "EP Igor Key",
+    },
+    {
+        .start_tl = XY(0x8378, 0x19B8),
+        .start_item = INVENTORY_BOW,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "EP Armos Knights Boss",
+    },
+    {
+        .start_tl = XY(0x83c0, 0x1b80),
+        .start_item = INVENTORY_BOW,
+        .sequence = NULL,
+        .type = SCRIPT_KILLALL,
+        .name = "EP Red Igor Room",
+    },
+    /* Need to bring old man to "door 0x30"
+    {
+        .start_tl = XY(0x4278, 0x1fc6),
+        .start_item = -1,
+        .sequence = "^^^^^^",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Dark cave ledge jump",
+    },
+    */
+};
+
+void
+ap_screen_add_raw_node(struct ap_screen * screen, struct ap_node * new_node)
+{
+    // Pair overlays
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (XYEQ(node->tl, new_node->tl) && XYEQ(node->br, new_node->br)) {
+            if (node->type == NODE_TRANSITION && new_node->type == NODE_OVERLAY) {
+                node->lock_node = new_node;
+            } else if (node->type == NODE_OVERLAY && new_node->type == NODE_TRANSITION) {
+                new_node->lock_node = node;
+            }
+        }
+    }
+
+    // Attach to screen
+    new_node->screen = screen;
+    LL_INIT(new_node);
+    LL_PUSH(screen->node_list, new_node);
+    LOG("attached node %s", new_node->name);
+
+    // XXX This needs to be refactored to pair switches w/ doors
+    // XXX Moved to ap_node_islocked
+    /*
+    if (new_node->type == NODE_SWITCH) {
+        // Assign all doors to this switch
+        for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+            if (node->lock_node == NULL && !XYEQ(node->locked_xy, XY(0, 0))) {
+                LOGB("Assigning switch %s to unlock door %s", new_node->name, node->name);
+                node->lock_node = new_node;
+                break;
+            }
+        }
+    }
+    if (!XYEQ(new_node->locked_xy, XY(0, 0))) {
+        // Assign the first switch we find to this door
+        for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+            if (node->type == NODE_SWITCH) {
+                LOGB("Assigning switch %s to unlock door %s", node->name, new_node->name);
+                new_node->lock_node = node;
+                break;
+            }
+        }
+        LOGB("Unlock door %s = %p", new_node->name, new_node->lock_node);
+    }
+    */
+
+    // Add goals & locations
+    switch (new_node->type) {
+    case NODE_TRANSITION:
+        if (add_explore_goals_global || (screen->info != NULL && screen->info->add_explore_goals)) {
+            if (new_node->adjacent_node == NULL && new_node->adjacent_direction != 0)
+                new_node->goal = ap_goal_add(GOAL_EXPLORE, new_node);
+        }
+        break;
+    case NODE_ITEM:
+        //ap_item_loc_add(new_node);
+        new_node->goal = ap_goal_add(GOAL_PICKUP, new_node);
+        break;
+    case NODE_CHEST:
+        new_node->locked_xy = XYOP2(new_node->tl, -, XY(0, 16));
+        ap_item_loc_add(new_node);
+        new_node->goal = ap_goal_add(GOAL_CHEST, new_node);
+        break;
+    case NODE_KEYBLOCK:
+        //new_node->goal = ap_goal_add(GOAL_XXX new_node);
+        break;
+    case NODE_SWITCH:
+        //ap_goal_add(GOAL_EXPLORE, new_node);
+        break;
+    case NODE_SPRITE:;
+        uint16_t attrs = ap_sprite_attrs_for_type(new_node->sprite_type, new_node->sprite_subtype, screen->dungeon_room);
+        ap_item_loc_add(new_node);
+        if (attrs & SPRITE_ATTR_TALK) {
+            new_node->goal = ap_goal_add(GOAL_NPC, new_node);
+        } else if (attrs & SPRITE_ATTR_ITEM)  {
+            ap_goal_add(GOAL_PICKUP, new_node);
+        }
+        break;
+    case NODE_SCRIPT:
+        new_node->goal = ap_goal_add(GOAL_SCRIPT, new_node);
+        break;
+    case NODE_OVERLAY:
+        break;
+    case NODE_NONE:
+    default:
+        assert_bp(false);
+        ;
+    }
+
+    // Update Graph
+    /*
+    if (new_node->goal != NULL) {
+        ap_graph_add_prereq(&new_node->goal->graph, &screen->graph);
+
+        for (struct ap_node * node2 = screen->node_list->next; node2 != screen->node_list; node2 = node2->next) {
+            if (node2 == new_node) continue;
+            if (new_node->goal == NULL || node2->goal == NULL) continue;
+            if (new_node->type != NODE_TRANSITION && node2->type != NODE_TRANSITION) continue;
+            int dist1 = ap_pathfind_local(screen, XYMID(new_node->tl, new_node->br), node2->tl, node2->br, false);
+            int dist2 = ap_pathfind_local(screen, XYMID(node2->tl, node2->br), new_node->tl, new_node->br, false);
+            if (dist1 >= 0 && dist2 >= 0) {
+                if (new_node->type == NODE_TRANSITION && node2->type == NODE_TRANSITION) {
+                    // XXX only the first new equiv is actually added; transitivity is assumed
+                    ap_graph_add_equiv(&node2->goal->graph, &new_node->goal->graph);
+                } else if (new_node->type == NODE_TRANSITION) {
+                    ap_graph_add_prereq(&node2->goal->graph, &new_node->goal->graph);
+                } else {
+                    ap_graph_add_prereq(&new_node->goal->graph, &node2->goal->graph);
+                }
+            }
+        }
+    }
+    */
+    if (new_node->screen->id == 0x1481 && new_node->adjacent_direction == DIR_L) {
+        // Door into EP stalfos room
+        //new_node->_debug_blocked = true;
+    }
+    if (strcmp(new_node->name, "door 0x5e") == 0 || strcmp(new_node->name, "door 0x65") == 0) {
+        // Stateful Fairy Fountain room
+        new_node->_debug_blocked = true;
+    }
+    if (strcmp(new_node->name, "door 0x11") == 0 || strcmp(new_node->name, "door 0x38") == 0) {
+        // One-way overworld doors
+        new_node->_debug_blocked = true;
+    }
+
+    /*
+    if (strcmp(new_node->name, "0x198A D 4") == 0) {
+        new_node->_debug_blocked = false;
+    } else if (strcmp(new_node->name, "0x1483 L 3") == 0) {
+        new_node->_debug_blocked = true;
+    } else if (strcmp(new_node->name, "0x148A L 4 l") == 0) {
+        new_node->_debug_blocked = true;
+    //} else if (new_node->screen->id == 0x0e50 && strcmp(new_node->name, "stairs U 0x5e") == 0) {
+    //    new_node->_debug_blocked = true;
+    } else if (new_node->screen->id == 0x0c0a && strncmp(new_node->name, "door", 4) == 0) {
+        new_node->_debug_blocked = true;
+    } else if (new_node->screen->id == 0x0402 && strncmp(new_node->name, "door", 4) == 0) {
+        new_node->_debug_blocked = true;
+    }
+    */
+
+}
+
+struct ap_node *
+ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
+{
+    struct ap_node * new_node = *new_node_p;
+    NONNULL(new_node);
+
+    if (new_node->tl.x == 0 && new_node->tl.y == 0)
+        return NULL;
+    assert(new_node->type != NODE_NONE);
+    assert(XYUNDER(new_node->tl, new_node->br));
+
+    // Check if the node already exists
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->type != new_node->type)
+            continue;
+        if (node->adjacent_direction != new_node->adjacent_direction)
+            continue;
+        if (node->type != NODE_SPRITE) {
+            if (XYEQ(node->tl, new_node->tl) && XYEQ(node->br, new_node->br)) {
+                //assert_bp(node->tile_attr == new_node->tile_attr);
+            } else if (XYIN(new_node->tl, node->tl, node->br) && XYIN(new_node->br, node->tl, node->br)) {
+                //assert(node->adjacent_screen == new_node->adjacent_screen);
+                // XXX This has a lot of false positives
+                //assert_bp(node->tile_attr == new_node->tile_attr);
+
+                //LOG("duplicate node %s == %s", node->name, new_node->name);
+
+                // Merge in new information???
+                LOGB("node tl/br would shrink: before: " PRIBBV " after: " PRIBBV, PRIBBVF(*node), PRIBBVF(*new_node));
+                new_node->tl = node->tl;
+                new_node->br = node->br;
+            } else if (node->type == NODE_TRANSITION && XYIN(node->tl, new_node->tl, new_node->br) && XYIN(node->br, new_node->tl, new_node->br)) {
+                //assert_bp(node->tile_attr == new_node->tile_attr);
+                LOGB("node tl/br grew: before: " PRIBBV " after: " PRIBBV, PRIBBVF(*node), PRIBBVF(*new_node));
+            } else {
+                continue;
+            }
+        }
+
+        node->tl = new_node->tl;
+        node->br = new_node->br;
+        node->overlay_index = new_node->overlay_index;
+        if (!XYEQ(new_node->locked_xy, XY(0, 0))) {
+            node->locked_xy = new_node->locked_xy; 
+        }
+
+        memset(new_node, 0, sizeof *new_node);
+        return node;
+    }
+
+    // Merge paired stairs from upper to lower levels
+    if (new_node->type == NODE_TRANSITION && (ap_tile_attrs[new_node->tile_attr] & TILE_ATTR_STRS) && new_node->adjacent_node == NULL && XYINDOORS(new_node->tl)) {
+        struct xy alt_xy = XYOP2(XYFLIPBG(new_node->tl), + 48 *, dir_dxy[new_node->adjacent_direction]);
+        struct ap_screen * alt_screen = map_screens[XYMAPSCREEN(alt_xy)];
+        if (alt_screen != NULL) {
+            for (struct ap_node * node = alt_screen->node_list->next; node != alt_screen->node_list; node = node->next) {
+                if (node->type != NODE_TRANSITION)
+                    continue;
+                if (node->adjacent_node != NULL)
+                    continue;
+                if (node->adjacent_direction != dir_opp[new_node->adjacent_direction])
+                    continue;
+                if (node->tile_attr != new_node->tile_attr)
+                    continue;
+                if (!XYIN(alt_xy, node->tl, node->br))
+                    continue;
+                //LOG("Paring nodes: %s <-> %s", node->name, new_node->name);
+                node->adjacent_node = new_node;
+                new_node->adjacent_node = node;
+                break;
+            }
+        }
+    }
+
+    ap_screen_add_raw_node(screen, new_node);
+
+    *new_node_p = NONNULL(calloc(1, sizeof **new_node_p));
+    return new_node;
+}
+
+void
+ap_update_map_screen_nodes()
+{
+    // Update the nodes that already exist on the screen
+    struct xy tl, br;
+    ap_map_bounds(&tl, &br);
+    size_t index = XYMAPSCREEN(tl);
+    struct ap_screen * screen = NONNULL(map_screens[index]);
+
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        switch (node->type) {
+        case NODE_SWITCH:;
+            uint16_t mask = 0x0;
+            switch(node->tile_attr) {
+                case 0x23: mask = 0x8000; break;
+                case 0x24: mask = 0x4000; break;
+                case 0x25: mask = 0x2000; break; // XXX Wild guess
+                case 0x26: mask = 0x1000; break; // XXX Wild guess
+                default: assert(false);
+            }
+            if (*ap_ram.room_state & mask) {
+                // what to update?
+            }
+            break;
+        case NODE_SPRITE:
+            break;
+        case NODE_CHEST:
+        case NODE_KEYBLOCK:
+        case NODE_ITEM:
+        case NODE_TRANSITION:
+        case NODE_NONE:
+        default:;
+        }
+    }
+}
+
+
+int ap_node_distance_cmp(const void *a, const void *b) {
+    return memcmp(a, b, sizeof(struct ap_node_distance));
+}
+
+void ap_map_screen_update_distances(struct ap_screen * screen) {
+    size_t n_transition_nodes = 0;
+    size_t n_other_nodes = 0;
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->type == NODE_TRANSITION || node->type == NODE_KEYBLOCK) {
+            n_transition_nodes++;
+        } else {
+            n_other_nodes++;
+        }
+    }
+
+    size_t req_capcacity = n_transition_nodes * (n_transition_nodes + n_other_nodes);
+    if (req_capcacity > screen->distances_capacity) {
+        screen->distances = NONNULL(realloc(screen->distances, req_capcacity * sizeof(*screen->distances)));
+        screen->distances_capacity = req_capcacity;
+    }
+    memset(screen->distances, 0, req_capcacity * sizeof(*screen->distances));
+
+    size_t d = 0;
+    for (struct ap_node * src = screen->node_list->next; src != screen->node_list; src = src->next) {
+        if (src->type != NODE_TRANSITION && src->type != NODE_KEYBLOCK) {
+            continue;
+        }
+        for (struct ap_node * dst = screen->node_list->next; dst != screen->node_list; dst = dst->next) {
+            int distance = ap_pathfind_local(screen, XYMID(src->tl, src->br), dst->tl, dst->br, false);
+            if (distance < 0) {
+                continue;
+            }
+            screen->distances[d++] = (struct ap_node_distance) {
+                .src = src,
+                .dst = dst,
+                .distance = (uint64_t) distance,
+            };
+        }
+    }
+    assert(d <= req_capcacity);
+    screen->distances_length = d;
+    qsort(screen->distances, d, sizeof(*screen->distances), &ap_node_distance_cmp);
+}
+
+struct ap_screen *
+ap_update_map_screen(bool force)
+{
+    struct xy tl, br;
+    ap_map_bounds(&tl, &br);
+    size_t index = XYMAPSCREEN(tl);
+    static size_t last_map_index = -1;
+    //static uint8_t last_trap_doors = 0;
+    //last_trap_doors = *ap_ram.room_trap_doors;
+    last_screen = map_screens[index];
+
+    struct ap_screen * screen = map_screens[index];
+    if (screen == NULL) {
+        struct xy cells[8] = {
+            XY(0x000, 0x000), XY(0x100, 0x000),
+            XY(0x000, 0x100), XY(0x100, 0x100),
+            XY(0x200, 0x000), XY(0x300, 0x000),
+            XY(0x200, 0x100), XY(0x300, 0x100),
+        };
+        bool indoors = XYINDOORS(tl);
+        for (size_t i = 0; i < (indoors ? 8 : 1); i++) {
+            struct xy cell_tl, cell_br;
+            if (indoors) {
+                cell_tl = XYOP2(XYOP2(tl, &~, cells[7]), |, cells[i]);
+                ap_map_room_bounds(cell_tl, &cell_tl, &cell_br);
+            } else {
+                cell_tl = tl;
+                cell_br = br;
+            }
+            if (map_screens[XYMAPSCREEN(cell_tl)] != NULL) continue;
+
+            screen = calloc(1, sizeof *screen);
+            screen->tl = cell_tl;
+            screen->br = cell_br;
+            screen->id = (screen->tl.x >> 8) | (screen->tl.y & 0xFF00);
+            if (indoors) {
+                screen->dungeon_id = *ap_ram.dungeon_id / 2;
+                screen->dungeon_room = *ap_ram.dungeon_room;
+                screen->dungeon_tags = *ap_ram.dungeon_tags;
+            } else {
+                screen->dungeon_id = -1;
+                screen->dungeon_room = -1;
+                screen->dungeon_tags = 0;
+            }
+            const char * suffix = "";
+            if (XYINDOORS(screen->tl)) {
+                if (XYONUPPER(screen->tl)) {
+                    screen->id &= ~0x2;
+                    suffix = " ^";
+                } else {
+                    suffix = " v";
+                }
+            }
+            for (const struct ap_screen_info * info = ap_screen_infos; info->id != (uint16_t) -1; info++) {
+                if (info->id == screen->id) {
+                    screen->info = info;
+                    break;
+                }
+            }
+            //ap_graph_init(&screen->graph, screen->name);
+            LL_INIT(screen->node_list);
+            if (screen->info) {
+                snprintf(screen->name, sizeof screen->name, "%s%s %#x " PRIXY " x " PRIXY, screen->info->name, suffix, screen->dungeon_tags, PRIXYF(cell_tl), PRIXYF(cell_br));
+            } else {
+                snprintf(screen->name, sizeof screen->name, "%#06x%s %#x " PRIXYV " x " PRIXYV, screen->id, suffix, screen->dungeon_tags, PRIXYVF(cell_tl), PRIXYVF(cell_br));
+
+            }
+
+            struct xy xy;
+            for (xy.y = cell_tl.y; xy.y < cell_br.y; xy.y += 0x100) {
+                for (xy.x = cell_tl.x; xy.x < cell_br.x; xy.x += 0x100) {
+                    map_screens[XYMAPSCREEN(xy)] = screen;
+                    map_screen_mask_x[xy.x / 0x100] = true;
+                    map_screen_mask_y[xy.y / 0x100] = true;
+                }
+            }
+
+            ap_screen_refresh_cache(screen);
+            ap_map_add_nodes_to_screen(screen);
+            ap_map_add_scripts_to_screen(screen);
+            ap_map_add_constants_to_screen(screen);
+            ap_map_add_sprite_nodes_to_screen(screen);
+            ap_map_screen_update_distances(screen);
+        }
+        screen = map_screens[index];
+    } else {
+        bool needs_refresh = !(index == last_map_index && !force);
+        if (!needs_refresh && !XYINDOORS(screen->tl)) {
+            ap_update_map_screen_nodes();
+            return NONNULL(map_screens[index]);
+        }
+
+        bool cache_changed = ap_screen_refresh_cache(screen);
+        if (!cache_changed && index == last_map_index && !force) {
+            ap_update_map_screen_nodes();
+            return NONNULL(map_screens[index]);
+        }
+        ap_map_add_nodes_to_screen(screen);
+        ap_map_add_sprite_nodes_to_screen(screen);
+    }
+    last_map_index = index;
+
+    ap_map_screen_update_distances(screen);
+
+    //ap_graph_mark_done(&screen->graph);
+    ap_sprites_print();
+    ap_ancillia_print();
+    ap_print_map_screen(screen);
+    // TODO: Skip this if link is not yet on the screen
+    if (!ap_debug) return screen;
+    printf("Nodes: [(un)Reachable? (un)Adjacent?] (tl x br) type \"name\"\n");
+
+    int i = 0; 
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        bool reachable = ap_pathfind_local(screen, ap_link_xy(), node->tl, node->br, false) >= 0;
+        node->_reachable = reachable;
+        printf("   %d. %p [%c%c] (" PRIXY " x " PRIXY ") %s \"%s\"\n",
+                i++, node, "uR"[reachable], "uA"[node->adjacent_node != NULL], PRIXYF(node->tl), PRIXYF(node->br), ap_node_type_names[node->type], node->name);
+
+    }
+
+    return screen;
+}
+
+void ap_map_add_scripts_to_screen(struct ap_screen * screen) {
+    for (size_t i = 0; i < ARRAYLEN(ap_scripts); i++) {
+        const struct ap_script * script = &ap_scripts[i];
+        if (!XYIN(script->start_tl, screen->tl, screen->br)) {
+            continue;
+        }
+
+        struct ap_node * new_node = NONNULL(calloc(1, sizeof *new_node));
+        new_node->type = NODE_SCRIPT;
+        new_node->tl = script->start_tl;
+        new_node->br = XYOP1(script->start_tl, +15);
+        new_node->script = script;
+        snprintf(new_node->name, sizeof new_node->name, "Script: %s", script->name);
+
+        ap_screen_add_raw_node(screen, new_node);
+    }
+}
+
+void ap_map_add_constants_to_screen(struct ap_screen * screen) {
+    if (!XYINDOORS(screen->tl)) {
+        screen->quadmask = QUAD_ALL;
+        screen->room_tags[0] = NULL;
+        screen->room_tags[1] = NULL;
+    } else {
+        // Quadrants are 0x100 x 0x100 big
+        screen->quadmask = 0;
+        struct xy tl = XYOP1(screen->tl, & 0x1FF);
+        struct xy br = XYOP1(screen->br, & 0x1FF);
+        struct {
+            uint8_t q;
+            struct xy xy;
+        } points[4] = {
+            { .q = QUAD_A, .xy = XY(0x080, 0x080), },
+            { .q = QUAD_B, .xy = XY(0x180, 0x080), },
+            { .q = QUAD_C, .xy = XY(0x080, 0x180), },
+            { .q = QUAD_D, .xy = XY(0x180, 0x180), },
+        };
+        for (size_t i = 0; i < 4; i++) {
+            if (XYIN(points[i].xy, tl, br)) {
+                screen->quadmask |= points[i].q;
+            }
+        }
+
+        // Room Tags
+        uint8_t index_1 = screen->dungeon_tags & 0xFF;
+        uint8_t index_2 = (screen->dungeon_tags >> 8) & 0xFF;
+        assert(index_1 < 0x40 && index_2 < 0x40);
+        const struct ap_room_tag * tag_1 = &ap_room_tags[index_1];
+        const struct ap_room_tag * tag_2 = &ap_room_tags[index_2];
+
+        size_t t = 0;
+        screen->room_tags[0] = NULL;
+        screen->room_tags[0] = NULL;
+        if (tag_1->quadmask & screen->quadmask) {
+            screen->room_tags[t++] = tag_1;
+            assert_bp(!tag_1->unsure);
+        }
+        if (tag_2->quadmask & screen->quadmask) {
+            screen->room_tags[t++] = tag_2;
+            assert_bp(!tag_2->unsure);
+        }
+
+        LOGB("Screen tags: %s %s; %s",
+            ap_room_tag_print(screen->room_tags[0]),
+            ap_room_tag_print(screen->room_tags[1]),
+            screen->name);
+    }
+}
+
+void
+ap_map_add_sprite_nodes_to_screen(struct ap_screen * screen) {
+    static struct ap_node * new_node = NULL;
+    if (new_node == NULL)
+        new_node = NONNULL(calloc(1, sizeof *new_node));
+
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        if (ap_sprites[i].type == 0)
+            continue;
+        if (ap_sprites[i].attrs & SPRITE_ATTR_NODE) {
+            new_node->tl = ap_sprites[i].tl;
+            if (!XYIN(new_node->tl, screen->tl, screen->br)) {
+                LOG("Sprite %zu out of screen", i);
+            } else {
+                new_node->type = NODE_SPRITE;
+                new_node->br = ap_sprites[i].br;
+                new_node->sprite_type = ap_sprites[i].type;
+                new_node->sprite_subtype = ap_sprites[i].subtype;
+                /*
+                if (ap_sprites[i].attrs & SPRITE_ATTR_TALK) {
+                    new_node->tl = XYOP2(ap_sprites[i].hitbox_tl, +, XY(0, 16));
+                    new_node->br = XYOP2(ap_sprites[i].hitbox_tl, +, XY(15, 31));
+                }
+                */
+                snprintf(new_node->name, sizeof new_node->name, "sprite %#x.%#x %s", new_node->sprite_type, new_node->sprite_subtype, ap_sprite_attr_name(ap_sprites[i].attrs));
+                ap_screen_commit_node(screen, &new_node);
+            }
+        }
+    }
+
+    for (size_t i = 0; i < N_ANCILLIA; i++) {
+        if (ap_ancillia[i].type == 0)
+            continue;
+        if (ap_ancillia[i].attrs & SPRITE_ATTR_NODE) {
+            new_node->tl = ap_ancillia[i].tl;
+            if (!XYIN(new_node->tl, screen->tl, screen->br)) {
+                LOG("Ancillia %zu out of screen", i);
+            } else {
+                new_node->type = NODE_SPRITE;
+                new_node->br = ap_ancillia[i].br;
+                new_node->sprite_type = ap_ancillia[i].type;
+                new_node->sprite_subtype = 0;
+                /*
+                if (ap_ancillia[i].attrs & SPRITE_ATTR_TALK) {
+                    new_node->tl = XYOP2(ap_ancillia[i].hitbox_tl, +, XY(0, 16));
+                    new_node->br = XYOP2(ap_ancillia[i].hitbox_tl, +, XY(15, 31));
+                }
+                */
+                snprintf(new_node->name, sizeof new_node->name, "ancillia %#x %s", new_node->sprite_type, ap_sprite_attr_name(ap_ancillia[i].attrs));
+                ap_screen_commit_node(screen, &new_node);
+            }
+        }
+    }
+}
+
+void
+ap_map_add_nodes_to_screen(struct ap_screen * screen) {
+    struct xy tl = screen->tl;
+    struct xy br = screen->br;
+    size_t index = XYMAPSCREEN(tl);
+    struct xy link = ap_link_xy();
+
+    int new_node_count = 0;
+    static struct ap_node * new_node = NULL;
+    if (new_node == NULL)
+        new_node = NONNULL(calloc(1, sizeof *new_node));
+
+    uint16_t lift_mask = TILE_ATTR_LFT0;
+    if (*ap_ram.inventory_gloves >= 1) lift_mask |= TILE_ATTR_LFT1;
+    if (*ap_ram.inventory_gloves >= 2) lift_mask |= TILE_ATTR_LFT2;
+
+    //uint16_t walk_mask = TILE_ATTR_WALK | TILE_ATTR_SWIM;
+    uint16_t walk_mask = TILE_ATTR_WALK;
+    const uint8_t dirs[4] = {
+        // Top, Botton, Left, Right edges
+        DIR_U, DIR_D, DIR_L, DIR_R,
+    };
+    const struct xy xy_init[4] = {
+        tl, XY(tl.x, br.y & ~7), tl, XY(br.x & ~7, tl.y),
+    };
+    const struct xy xy_step[4] = {
+        dir_dxy[DIR_R], dir_dxy[DIR_R], dir_dxy[DIR_D], dir_dxy[DIR_D],
+    };
+    uint16_t masks[4] = {
+        walk_mask, walk_mask, walk_mask, walk_mask,
+    };
+    uint8_t f = 2;
+
+    for (uint8_t k = 0; k < 4; k++) {
+        uint8_t i = dirs[k];
+        struct xy new_start = XY(0, 0);
+        struct xy new_end = XY(0, 0);
+        size_t size = 0;
+
+        for (struct xy xy = xy_init[k]; XYIN(xy, tl, br); xy = XYOP2(xy, +, XYOP1(xy_step[k], * 8))) {
+            for (; XYIN(xy, tl, br); xy = XYOP2(xy, +, XYOP1(xy_step[k], * 8))) {
+                bool can_walk = true;
+                //if (XYINDOORS(xy) && (ap_map_attr(xy) == 0x00 || ap_map_attr(xy) == 0x1c)) {
+                if (XYINDOORS(xy) && (ap_map_attr_from_ram(xy) == 0x1c)) {
+                    // NOTE: sometimes 0's are actually walkable
+                    // inside, border 0 or 1c is just empty
+                    // you could walk there, but you definitely can't get there
+                    can_walk = false;
+                }
+                for (int8_t j = 0; j < f + 2; j++) {
+                    struct xy lxy = XYOP2(xy, -, XYOP1(dir_dxy[i], * 8 * j));
+                    if (!(ap_tile_attrs[ap_map_attr_from_ram(lxy)] & masks[k])) {
+                        can_walk = false;
+                        break;
+                    }
+                }
+                if (can_walk) {
+                    new_end = XYOP2(xy, -, XYOP1(dir_dxy[i], * 8 * (f + 1)));
+                    for (int8_t j = f + 1; j < f + 8; j++) {
+                        struct xy lxy = XYOP2(new_end, -, XYOP1(dir_dxy[i], * 8));
+                        uint8_t attr = ap_map_attr_from_ram(lxy);
+                        // 0x80 through 0x9F are walkways between rooms
+                        // 0xF0 through 0xF8 are locked doors?
+                        if (attr < 0x80)
+                            break;
+                        else if (attr > 0x9F && attr < 0xF0)
+                            break;
+                        else if (attr > 0xF8)
+                            break;
+                        new_end = lxy;
+                    }
+                    if (size == 0) {
+                        //new_start = XYOP2(xy, -, XYOP1(dir_dxy[i], * 8 * f));
+                        new_start = xy;
+                    }
+                    size++;
+                } else if (size < 2) {
+                    new_start = new_end = XY(0, 0);
+                    size = 0;
+                } else {
+                    break;
+                }
+            }
+            if (XYEQ(new_start, XY(0, 0)) && XYEQ(new_end, XY(0, 0))) {
+                size = 0;
+                continue;
+            }
+            new_node->tl = XYFN2(MIN, new_start, new_end);
+            new_node->br = XYFN2(MAX, new_start, new_end);
+            new_node->br = XYOP1(new_node->br, + 7);
+            new_node->type = NODE_TRANSITION;
+            new_node->adjacent_direction = i;
+            new_node->tile_attr = ap_map_attr_from_ram(ap_box_edge(new_node->tl, new_node->br, i));
+            new_node->locked_xy = XY(0, 0);
+            if ((new_node->tile_attr & 0xF8) == 0x80) { // locked door
+                new_node->locked_xy = ap_box_edge(new_node->tl, new_node->br, dir_opp[i]);
+                new_node->locked_xy = XYOP1(new_node->locked_xy, &~7);
+                uint8_t attr = ap_map_attr_from_ram(new_node->locked_xy);
+            }
+            // Skip unreachable border nodes
+            if (new_node->tile_attr == 0x00 || (!XYINDOORS(link) && new_node->tile_attr == 0x48)) {
+                bool is_reachable = false;
+                if (screen->info != NULL && screen->info->include_borders) {
+                    is_reachable = true;
+                } else if (XYIN(link, tl, br)) {
+                    is_reachable = ap_pathfind_local(screen, link, new_node->tl, new_node->br, false) > 0;
+                } else {
+                    // XXX This is such a hack
+                    struct xy test_xy = XYMID(tl, br);
+                    is_reachable = ap_pathfind_local(screen, test_xy, new_node->tl, new_node->br, false) > 0;
+                    /*
+                    for (const struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+                        if (ap_pathfind_local(screen, XYMID(node->tl, node->br), new_node->tl, new_node->br, false) > 0) {
+                            is_reachable = true;
+                            break;
+                        }
+                    }
+                    */
+                }
+                if (!is_reachable) {
+                //if (!XYIN(link, tl, br) || ap_pathfind_local(screen, link, new_node->tl, new_node->br, false) < 0) {
+                    //if(!XYINDOORS(link)) assert_bp(false); // unreachable
+                    new_start = new_end = XY(0, 0);
+                    size = 0;
+                    continue;
+                }
+            }
+
+            //new_node->adjacent_screen = &map_screens[XYMAPSCREEN(XYOP2(new_node->tl, +, XYOP1(dir_dxy[i], * 0x100)))];
+            snprintf(new_node->name, sizeof new_node->name, "0x%02zX %s %d%s", index, dir_names[i], ++new_node_count, XYEQ(new_node->locked_xy, XY(0, 0)) ? "" : " l");
+            ap_screen_commit_node(screen, &new_node);
+            new_start = new_end = XY(0, 0);
+            size = 0;
+        }
+    }
+    if (!*ap_ram.in_building) {
+        //LOG("xo: %04x, xm: %04x, yo: %04x, ym: %04x", *ap_ram.map_x_offset, *ap_ram.map_x_mask, *ap_ram.map_y_offset, *ap_ram.map_y_mask);
+        for (size_t i = 0; i < 0x81; i++) {
+            if (ap_ram.over_ent_areas[i] != *ap_ram.map_area)
+                continue;
+
+            uint16_t id = ap_ram.over_ent_ids[i];
+            if (id > 0x85) {
+                LOG("weird id: %u %zu", id, i);
+                continue;
+            }
+            if (id == 0x5e || id == 0x65) {
+                // Skip fairy fountain/Fortune teller; all doors lead to the same location and have state
+                continue;
+            }
+
+            struct xy original_xy = ap_map16_to_xy(tl, ap_ram.over_ent_map16s[i]);
+            new_node->tl = ap_map16_to_xy(tl, ap_ram.over_ent_map16s[i]);
+            if (id == 0x3c || id == 0x26 || id == 0x68) {
+                // Door in a log is oddly placed
+                new_node->tl.x -= 0x08;
+            }
+            new_node->tl.y += 16;
+            new_node->br = XYOP1(new_node->tl, + 15);
+            new_node->type = NODE_TRANSITION;
+            //new_node->tile_attr = 0x80; // not quite true
+            new_node->tile_attr = ap_map_attr_from_ram(original_xy);
+            struct xy entrance = XY(ap_ram.entrance_xs[id], ap_ram.entrance_ys[id]);
+            //new_node->adjacent_screen = &map_screens[XYMAPSCREEN(entrance)];
+            new_node->adjacent_direction = DIR_U;
+            snprintf(new_node->name, sizeof new_node->name, "door 0x%02x", ap_ram.over_ent_ids[i]);
+            //LOG("tl: " PRIXYV ", out: " PRIXYV ", map16: %04x", PRIXYVF(tl), PRIXYVF(new_node->tl), ap_ram.over_ent_map16s[i]);
+            ap_screen_commit_node(screen, &new_node);
+            new_node_count++;
+        }
+
+        // Overlays (Bombable Walls)
+        uint16_t overlay_map16 = ap_ram.over_overlay_map16s[*ap_ram.overworld_index];
+        if (overlay_map16 != 0) {
+            new_node->overlay_index = *ap_ram.overworld_index;
+            new_node->tl = ap_map16_to_xy(tl, overlay_map16);
+            new_node->br = XYOP1(new_node->tl, + 15);
+            new_node->type = NODE_OVERLAY;
+            new_node->tile_attr = 0;
+            snprintf(new_node->name, sizeof new_node->name, "overlay %#x", *ap_ram.overworld_index);
+            ap_screen_commit_node(screen, &new_node);
+            new_node_count++;
+        }
+
+        /* TODO: work out map16 decoding
+        for (size_t i = 1; i < 0x1C; i++) {
+            if (ap_ram.over_hle_areas[i] != *ap_ram.map_area)
+                continue;
+            new_node = ap_node_append(map_node);
+            node_count++;
+            new_node->tl = ap_map16_to_xy(tl, ap_ram.over_hle_map16s[i]);
+            new_node->br = XYOP1(new_node->tl, + 15);
+            snprintf(new_node->name, sizeof new_node->name, "hole 0x%02x", ap_ram.over_hle_ids[i]);
+        }
+        */
+    }
+    if (XYONUPPER(tl)) {
+        // Inside on upper level, look for non-diagonal ledges
+        // and add them as nodes
+        for (struct xy xy = tl; xy.y < br.y; xy.y += 0x8) {
+            for (xy.x = tl.x; xy.x < br.x; xy.x += 0x8) {
+                uint8_t attr = ap_map_attr_from_ram(xy);
+                int d = attr - 0x27;
+                if (d <= 0 || d >= 5)
+                    continue;
+                // In dungeons 0x28 is used for both up & down; 0x2A for both left & right
+                // Look for the 0x1C "hole" to fall into
+                if (ap_map_attr_from_ram(XYOP2(xy, + 8*, dir_dxy[d])) != 0x1C)
+                    d++;
+                if (ap_map_attr_from_ram(XYOP2(xy, + 8*, dir_dxy[d])) != 0x1C)
+                    continue;
+                static const int perp_dirs[5] = {0, DIR_R, DIR_R, DIR_D, DIR_D};
+                uint8_t adj_attr = ap_map_attr_from_ram(XYOP2(xy, - 8*, dir_dxy[perp_dirs[d]]));
+                if (adj_attr == attr)
+                    continue; // already made a node for this
+                struct xy l_tl = xy;
+                struct xy l_br = xy;
+                bool valid_ledge = true;
+                int ledge_size = 0;
+                bool found_start = false;
+                for (struct xy t = xy; XYUNDER(t, br); t = XYOP2(t, + 8*, dir_dxy[perp_dirs[d]])) {
+                    uint8_t t_attr = ap_map_attr_from_ram(t);
+                    if (ap_tile_attrs[t_attr] & TILE_ATTR_STRS) {
+                        // If there are stairs, omit the ledge (because you can just take the stairs)
+                        valid_ledge = false;
+                    } else if (t_attr != attr) {
+                        break;
+                    } else if (ap_tile_attrs[ap_map_attr_from_ram(XYOP2(t, - 8*, dir_dxy[d]))] & TILE_ATTR_WALK) {
+                        if (!found_start) {
+                            found_start = true;
+                            l_tl = t;
+                        }
+                        ledge_size++;
+                    } else if (found_start) {
+                        break;
+                    }
+                    l_br = t;
+                }
+                if (found_start && valid_ledge && ledge_size >= 2) {
+                    struct xy ledge_tl = l_tl;
+                    struct xy ledge_br = XYOP1(l_br, + 7);
+                    struct xy offset = XYOP1(dir_dxy[d], * 8);
+                    if (d == DIR_D || d == DIR_R) {
+                        ledge_tl = XYOP2(ledge_tl, -, XYOP1(offset, * 2));
+                    } else {
+                        ledge_br = XYOP2(ledge_br, -, XYOP1(offset, * 2));
+                    }
+                    // landing target
+                    new_node->type = NODE_TRANSITION;
+                    new_node->adjacent_direction = 0;
+                    new_node->tl = XYOP2(ledge_tl, +, XYOP1(offset, * 3));
+                    new_node->br = XYOP2(ledge_br, +, XYOP1(offset, * 3));
+                    new_node->tl.x ^= 0x200;
+                    new_node->br.x ^= 0x200;
+                    new_node->tile_attr = 0x1C; // a lie
+                    snprintf(new_node->name, sizeof new_node->name, "ledge %s landing", dir_names[d]);
+                    struct ap_screen * bottom_screen = NONNULL(map_screens[XYMAPSCREEN(new_node->tl)]);
+                    struct ap_node * landing = ap_screen_commit_node(bottom_screen, &new_node);
+                    new_node_count++;
+
+                    new_node->tile_attr = attr;
+                    new_node->type = NODE_TRANSITION;
+                    new_node->adjacent_direction = d;
+                    new_node->tl = XYOP2(ledge_tl, -, XYOP1(offset, * 1));
+                    new_node->br = XYOP2(ledge_br, -, XYOP1(offset, * 1));
+                    new_node->adjacent_node = landing;
+                    snprintf(new_node->name, sizeof new_node->name, "ledge %sx%d", dir_names[d], ledge_size);
+                    ap_screen_commit_node(screen, &new_node);
+                    new_node_count++;
+                }
+
+                xy.x = l_br.x;
+            }
+        }
+    }
+    size_t n_doors = 0;
+    for (struct xy xy = tl; xy.y < br.y; xy.y += 0x10) {
+        for (xy.x = tl.x; xy.x < br.x; xy.x += 0x10) {
+            uint8_t attr = ap_map_attr_from_ram(xy);
+            if (!(ap_tile_attrs[attr] & (TILE_ATTR_NODE | TILE_ATTR_DOOR)))
+                continue;
+            struct xy ds[4] = {XY(8, 8), XY(-8, -8), XY(-8, 8), XY(8, -8)};
+            new_node->tl = new_node->br = XY(0, 0);
+            for (int i = 0; i < 4; i++) {
+                struct xy xy2 = XYOP2(xy, +, ds[i]);
+                uint8_t attr2 = ap_map_attr_from_ram(xy2);
+                if ((ap_tile_attrs[attr] & TILE_ATTR_MERG) && (ap_tile_attrs[attr2] & TILE_ATTR_MERG)) {
+                    attr2 = attr;
+                }
+                if (XYIN(xy2, tl, br) && attr2 == attr) {
+                    // || ((ap_tile_attrs[attr2] & TILE_ATTR_MERG) && (ap_tile_attrs[attr] & TILE_ATTR_MERG))) {
+                    new_node->tl = XYFN2(MIN, xy, xy2);
+                    new_node->br = XYFN2(MAX, xy, xy2);
+                    new_node->br = XYOP1(new_node->br, + 7);
+                    break;
+                }
+            }
+            if (XYEQ(new_node->tl, new_node->br)) {
+                continue;
+            }
+            if (ap_tile_attrs[attr] & TILE_ATTR_DOOR) {
+                uint8_t attr_mask = 0xFF;
+                if (attr >= 0x80 && attr <= 0x87) {
+                    attr_mask = 0xEF;
+                } else if (attr >= 0x90 && attr <= 0x97) {
+                    continue;
+                }
+                struct xy next_tl = new_node->tl;
+                while (XYIN(next_tl, tl, br) && (ap_map_attr_from_ram(next_tl) & attr_mask) == attr) {
+                    new_node->tl = next_tl;
+                    next_tl.x -= 8;
+                }
+                next_tl = new_node->tl;
+                while (XYIN(next_tl, tl, br) && (ap_map_attr_from_ram(next_tl) & attr_mask) == attr) {
+                    new_node->tl = next_tl;
+                    next_tl.y -= 8;
+                }
+                if (xy.x - new_node->tl.x >= 0x10) {
+                    continue;
+                }
+                if (xy.y - new_node->tl.y >= 0x10) {
+                    continue;
+                }
+                struct xy next_br = new_node->br;
+                while (XYIN(next_br, tl, br) && (ap_map_attr_from_ram(next_br) & attr_mask) == attr) {
+                    new_node->br = next_br;
+                    next_br.x += 8;
+                }
+                next_br = new_node->br;
+                while (XYIN(next_br, tl, br) && (ap_map_attr_from_ram(next_br) & attr_mask) == attr) {
+                    new_node->br = next_br;
+                    next_br.y += 8;
+                }
+            }
+            new_node->tile_attr = attr;
+            const char * attr_name = ap_tile_attr_name(attr);
+            if (ap_tile_attrs[attr] & TILE_ATTR_STRS) {
+                if (attr == 0x5e || attr == 0x5f) {
+                    //new_node->tl.y += 24;
+                    //new_node->br.y += 24;
+                }
+                new_node->type = NODE_TRANSITION;
+                if ((attr & 0xF0) == 0x10 || attr == 0x5E) {
+                    new_node->adjacent_direction = DIR_U;
+                } else {
+                    new_node->adjacent_direction = DIR_D;
+                }
+                if (attr == 0x3E || attr == 0x1E) { // TODO: Stairs 0x1F, 0x3F, 0x5F
+                    if (xy.x & 0x200) { // on upper level
+                        new_node->adjacent_direction = dir_opp[new_node->adjacent_direction];
+                    }
+                    struct xy offset = XYOP1(dir_dxy[new_node->adjacent_direction], * -24);
+                    new_node->tl = XYOP2(new_node->tl, +, offset);
+                    new_node->br = XYOP2(new_node->br, +, offset);
+                } else if ((ap_map_attr_from_ram(XYOP2(new_node->tl, -, XY(0, 8))) & 0xF0) == 0x30) {
+                    // Check for 0x30 family which does a screen transition
+                    new_node->adjacent_direction = DIR_U;
+                } else if ((ap_map_attr_from_ram(XYOP2(new_node->tl, +, XY(0, 16))) & 0xF0) == 0x30) {
+                    new_node->adjacent_direction = DIR_D;
+                } else {
+                    if (xy.x & 0x200) { // on upper level
+                        new_node->adjacent_direction = dir_opp[new_node->adjacent_direction];
+                    }
+                    struct xy offset = XYOP1(dir_dxy[new_node->adjacent_direction], * -24);
+                    new_node->tl = XYOP2(new_node->tl, +, offset);
+                    new_node->br = XYOP2(new_node->br, +, offset);
+                }
+                snprintf(new_node->name, sizeof new_node->name, "stairs %c 0x%02x", new_node->adjacent_direction == DIR_U ? 'U' : 'D', attr);
+            } else if (ap_tile_attrs[attr] & TILE_ATTR_DOOR) {
+                new_node->type = NODE_TRANSITION;
+                assert_bp(XYIN(new_node->tl, screen->tl, screen->br));
+                assert_bp(XYIN(new_node->br, screen->tl, screen->br));
+                if (attr == 0x5e || attr == 0x5f) {
+                    new_node->adjacent_direction = DIR_U;
+                    new_node->door_type = 0x80 | (attr & 0x1);
+                } else {
+                    // Look for adjacent seals
+                    struct xy adjs[4] = {
+                        XYOP2(new_node->tl, -, XY(0, 8)), // U
+                        XYOP2(new_node->br, +, XY(0, 8)), // D
+                        XYOP2(new_node->tl, -, XY(8, 0)), // L
+                        XYOP2(new_node->br, +, XY(8, 0)), // R
+                    };
+                    uint8_t found_dir = 0;
+                    for (uint8_t i = 0; i < 4; i++) {
+                        if (!XYIN(adjs[i], tl, br)) {
+                            continue;
+                        }
+                        uint16_t a = ap_map_attr_from_ram(adjs[i]);
+                        if (attr >= 0xF0 && attr <= 0xFA) {
+                            // If we're an 0xF# node; discard ourselves if there is a neighboring 0x8#
+                            if (ap_tile_attrs[a] & TILE_ATTR_DOOR) {
+                                if (a == 0x30) {
+                                    // Stairs; don't expand into it, but still count this node
+                                    assert_bp(found_dir == 0);
+                                } else {
+                                    assert_bp((a & 0xF8) == 0x80);
+                                    found_dir = 0xFF;
+                                    break;
+                                }
+                            }
+                        } else {
+                            // If we're an 0x8# node; expand into the 0xF# node
+                            if (a >= 0xF0 && a <= 0xFA) {
+                                assert_bp((attr & 0xF8) == 0x80);
+                                assert_bp(found_dir == 0);
+                                found_dir = i + 1;
+                            }
+                        }
+                    }
+                    if (found_dir == 0xFF) {
+                        continue;
+                    }
+                    if (found_dir != 0 || (attr >= 0xF0 && attr <= 0xFA)) {
+                        switch(found_dir) {
+                            case 0: break;
+                            case 1: new_node->tl.y -= 16; break;
+                            case 2: new_node->br.y += 16; break;
+                            case 3: new_node->tl.x -= 16; break;
+                            case 4: new_node->br.x += 16; break;
+                        }
+                        new_node->locked_xy = XYOP1(ap_box_edge(new_node->tl, new_node->br, found_dir), &~0x7);
+                    }
+
+                    uint16_t d_t = new_node->tl.y - screen->tl.y;
+                    uint16_t d_l = new_node->tl.x - screen->tl.x;
+                    uint16_t d_b = screen->br.y - new_node->br.y;
+                    uint16_t d_r = screen->br.x - new_node->br.x;
+                    assert(d_t < 0x1000 && d_l < 0x1000 && d_b < 0x1000 && d_r < 0x1000);
+                    uint16_t dx = 0;
+                    if (d_l < d_r) {
+                        new_node->adjacent_direction = DIR_L;
+                        dx = d_l;
+                    } else {
+                        new_node->adjacent_direction = DIR_R;
+                        dx = d_r;
+                    }
+                    if (d_t < d_b) {
+                        if (d_t < dx) {
+                            new_node->adjacent_direction = DIR_U;
+                        }
+                    } else {
+                        if (d_b < dx) {
+                            new_node->adjacent_direction = DIR_D;
+                        }
+                    }
+                    assert_bp(found_dir == 0 || dir_opp[found_dir] == new_node->adjacent_direction);
+
+                    size_t door_idx;
+                    for (door_idx = 0; door_idx < 16; door_idx++) {
+                        uint16_t door_tilemap = ap_ram.dungeon_door_tilemaps[door_idx];
+                        if (door_tilemap == 0) {
+                            continue;
+                        }
+                        struct xy door_xy = ap_tilemap_to_xy(tl, door_tilemap);
+                        if (XYIN(door_xy , new_node->tl, new_node->br)) {
+                            break;
+                        }
+                    }
+                    //assert_bp(door_idx < 16);
+                    if (door_idx < 16) {
+                        uint16_t raw_door_type = ap_ram.dungeon_door_types[door_idx];
+                        uint8_t door_type = (raw_door_type & 0xFE) >> 1;
+                        //uint8_t door_direction = ((raw_door_type & 0x0600) >> 9) + 1;
+                        uint8_t door_direction = (ap_ram.dungeon_door_dirs[door_idx] & 0x3) + 1;
+                        assert_bp(new_node->adjacent_direction == door_direction);
+                        new_node->door_type = door_type;
+                        n_doors++;
+                    } else {
+                        new_node->door_type = 0xFF;
+                    }
+                }
+
+                struct xy dxy = XYOP1(dir_dxy[new_node->adjacent_direction], * -24);
+                new_node->tl = XYOP2(new_node->tl, +, dxy);
+                new_node->br = XYOP2(new_node->br, +, dxy);
+
+                snprintf(new_node->name, sizeof new_node->name, "door %s 0x%02x %s %s", dir_names[new_node->adjacent_direction], attr, attr_name, ap_door_attr_name(new_node->door_type));
+                /*
+            } else if (ap_tile_attrs[attr] & TILE_ATTR_CHST) {
+                assert_bp(attr < (0x58 + (*ap_ram.room_keyblock_index / 2)));
+                if (attr < (0x58 + (*ap_ram.room_chest_index / 2))) {
+                    new_node->type = NODE_CHEST;
+                    // Chests are opened from the bottom
+                    new_node->tl.y += 16;
+                    new_node->br.y += 16;
+                    snprintf(new_node->name, sizeof new_node->name, "chest 0x%02x %s", attr, attr_name);
+                } else {
+                    new_node->type = NODE_KEYBLOCK;
+                    // Extend keyblocks node up 16px because key blocks always (?) face upwards
+                    // This makes it possible for pathfind to reach everything in the "locked" area
+                    // before the node is unlocked
+                    new_node->tl.y -= 16;
+                    snprintf(new_node->name, sizeof new_node->name, "keyblock 0x%02x %s", attr, attr_name);
+                }
+                n_chests++;
+                */
+            } else if (ap_tile_attrs[attr] & TILE_ATTR_SWCH) {
+                new_node->type = NODE_SWITCH;
+                new_node->adjacent_direction = 0;
+                snprintf(new_node->name, sizeof new_node->name, "switch 0x%02x %s", attr, attr_name);
+            } else if (ap_tile_attrs[attr] & lift_mask) {
+                size_t i;
+                for (i = 0; i < ARRAYLEN(ap_pushblocks); i++) {
+                    if (XYEQ(ap_pushblocks[i].tl, new_node->tl)) {
+                        break;
+                    }
+                }
+                if (i != ARRAYLEN(ap_pushblocks)) {
+                    continue;
+                }
+                new_node->type = NODE_ITEM;
+                snprintf(new_node->name, sizeof new_node->name, "pot 0x%02x %s", attr, attr_name);
+            } else {
+                new_node->type = NODE_ITEM;
+                snprintf(new_node->name, sizeof new_node->name, "unknown item!? 0x%02x %s", attr, attr_name);
+            }
+            ap_screen_commit_node(screen, &new_node);
+            new_node_count++;
+        }
+    }
+    if (XYINDOORS(tl)) {
+        size_t n_doors2 = 0;
+        size_t n_stairs = (
+                *ap_ram.dngn_stairs_0 + \
+                *ap_ram.dngn_stairs_1 + \
+                *ap_ram.dngn_stairs_2 + \
+                *ap_ram.dngn_stairs_3 + \
+                *ap_ram.dngn_stairs_4 + \
+                *ap_ram.dngn_stairs_5 + \
+                *ap_ram.dngn_stairs_6 + \
+                *ap_ram.dngn_stairs_7 + \
+                *ap_ram.dngn_stairs_8 + \
+                *ap_ram.dngn_stairs_9) / 2;
+        //ap_ram_print();
+        /*
+        assert_bp(n_stairs <= 4);
+        for (size_t i = 0; i < n_stairs; i++) {
+            uint16_t stairs_tilemap = ap_ram.special_tilemaps[i];
+            assert_bp(stairs_tilemap != 0);
+            struct xy stairs_xy = ap_tilemap_to_xy(tl, stairs_tilemap);
+            if (XYIN(stairs_xy, tl, br)) {
+                n_doors2++;
+            }
+        }
+        */
+        for (size_t i = 0; i < 16; i++) {
+            uint16_t raw_door_type = ap_ram.dungeon_door_types[i];
+            uint16_t door_tilemap = ap_ram.dungeon_door_tilemaps[i];
+            if (raw_door_type == 0 && door_tilemap == 0) {
+                continue;
+            }
+
+            uint8_t door_type = (raw_door_type & 0xFE) >> 1;
+            uint8_t door_direction = (ap_ram.dungeon_door_dirs[i] & 3) + 1;//((raw_door_type & 0x0600) >> 9) + 1;
+            struct xy door_xy = ap_tilemap_to_xy(tl, door_tilemap);
+            if (XYIN(door_xy, tl, br)) {
+                n_doors2++;
+            }
+            /*
+            char layer = 'n';
+            if (ap_tile_attrs[ap_map_attr_from_ram(XYTOLOWER(door_xy))] & TILE_ATTR_DOOR) {
+                if (ap_tile_attrs[ap_map_attr_from_ram(XYTOUPPER(door_xy))] & TILE_ATTR_DOOR) {
+                    layer = 'B';
+                } else {
+                    layer = 'v';
+                }
+            } else if (ap_tile_attrs[ap_map_attr_from_ram(XYTOUPPER(door_xy))] & TILE_ATTR_DOOR) {
+                layer = '^';
+            }
+            assert_bp(layer != 'n');
+            assert_bp(layer != 'B');
+            */
+            char layer = XYONLOWER(door_xy) ? 'v' : '^';
+            LOG("Door %2zu: %#06x %#x %s " PRIXY " (%#06x) %c %s",
+                i, raw_door_type, door_type, dir_names[door_direction],
+                PRIXYF(door_xy), door_tilemap, layer, ap_door_attr_name(door_type));
+        }
+        if (n_doors != n_doors2) LOGB("%zu %zu", n_doors, n_doors2);
+        assert_bp(n_doors <= n_doors2);
+
+        size_t n_chests_and_keyblocks = *ap_ram.room_keyblock_index / 2;
+        size_t n_chests = *ap_ram.room_chest_index / 2;
+        assert(n_chests <= n_chests_and_keyblocks);
+
+        size_t chest_index;
+        for (chest_index = 0; chest_index < 168; chest_index++) {
+            uint16_t chest_id = ap_ram.dungeon_chests[chest_index * 3 + 0];
+            chest_id |= ap_ram.dungeon_chests[chest_index * 3 + 1] << 8;
+            if ((chest_id & 0x7FFF) == *ap_ram.dungeon_room) {
+                break;
+            }
+        }
+        assert(n_chests == 0 || chest_index != 168);
+
+        for (size_t i = 0; i < n_chests_and_keyblocks; i++) {
+            uint16_t chest_tilemap = ap_ram.room_chest_tilemaps[i];
+            if (chest_tilemap == 0) {
+                LOG("Skipping chest with tilemap 0 (%zu)", i);
+                continue;
+            }
+            struct xy chest_xy = ap_tilemap_to_xy(screen->tl, chest_tilemap & 0x7FFF);
+            // Undo the tilemap offset?
+            chest_xy = XYOP2(chest_xy, -, XY(8, 16));
+            if (!XYIN(chest_xy, screen->tl, screen->br)) {
+                continue;
+            }
+
+            new_node->tl = chest_xy;
+            new_node->tile_attr = 0x58 + i;
+
+            if (i >= n_chests) {
+                // Keyblock
+                new_node->type = NODE_KEYBLOCK;
+                // Extend keyblocks node up 16px because key blocks always (?) face upwards
+                // This makes it possible for pathfind to reach everything in the "locked" area
+                // before the node is unlocked
+                new_node->tl.y -= 16;
+                new_node->br = XYOP2(new_node->tl, +, XY(15, 31));
+                snprintf(new_node->name, sizeof new_node->name, "keyblock %zu", i);
+            } else {
+                assert_bp(chest_index != 168);
+                uint16_t chest_id = ap_ram.dungeon_chests[(chest_index + i) * 3 + 0];
+                chest_id |= ap_ram.dungeon_chests[(chest_index + i) * 3 + 1] << 8;
+                assert_bp((chest_id & 0x7FFF) == *ap_ram.dungeon_room);
+                if (chest_id & 0x8000) {
+                    // Big Chest
+                    assert_bp(i <= n_chests);
+                    new_node->type = NODE_CHEST;
+                    new_node->chest_type = 1;
+                    new_node->tl.y += 24;
+                    new_node->br = XYOP2(new_node->tl, +, XY(31, 15));
+                    snprintf(new_node->name, sizeof new_node->name, "big chest %zu", i);
+                } else {
+                    // Small Chest
+                    new_node->type = NODE_CHEST;
+                    new_node->chest_type = 0;
+                    new_node->tl.y += 16;
+                    new_node->br = XYOP2(new_node->tl, +, XY(15, 15));
+                    snprintf(new_node->name, sizeof new_node->name, "chest %zu", i);
+                }
+            }
+            LOG("Chest %zu: " PRIXYV " (%#06x) %s",
+                i, PRIXYVF(chest_xy), chest_tilemap, new_node->name);
+
+            ap_screen_commit_node(screen, &new_node);
+            new_node_count++;
+        }
+    }
+
+}
+
+int
+ap_map_record_transition_from(struct ap_node * src_node)
+{
+    if (src_node->adjacent_node != NULL)
+        return 0;
+
+    struct ap_screen * src_screen = src_node->screen;
+
+    struct xy dst_xy = ap_link_xy();
+    struct xy dst_xy2 = XYOP1(dst_xy, +15);
+    struct ap_screen * dst_screen = map_screens[XYMAPSCREEN(dst_xy)];
+    assert(dst_screen != src_screen);
+
+    // Find dst_node
+    struct ap_node * dst_node = NULL;
+    for (struct ap_node * node = dst_screen->node_list->next; node != dst_screen->node_list; node = node->next) {
+        if (node->type != NODE_TRANSITION)
+            continue;
+        // TODO: Maybe use the type of the node (stairs) to see if it's valid to
+        // link together nodes where the direction doesn't switch
+        if (node->adjacent_direction != src_node->adjacent_direction &&
+            dir_opp[node->adjacent_direction] != src_node->adjacent_direction)
+            continue;
+        // Check if any corner is in the ndoe
+        if (XYL1BOXDIST(dst_xy, node->tl, node->br) && XYL1BOXDIST(dst_xy2, node->tl, node->br)
+            && XYL1BOXDIST(XY(dst_xy.x, dst_xy2.y), node->tl, node->br) && XYL1BOXDIST(XY(dst_xy2.x, dst_xy.y), node->tl, node->br))
+            continue;
+        dst_node = node;
+        break;
+    }
+    if (dst_node == NULL) {
+        LOGB("Warning! dst_node is NULL so making own node");
+        static struct ap_node * new_node = NULL;
+        if (new_node == NULL)
+            new_node = NONNULL(calloc(1, sizeof *new_node));
+
+        // TODO: Should be based on the size of src_node?
+        new_node->tl = XYOP1(dst_xy, & ~7);
+        new_node->br = XYOP1(new_node->tl, + 15);
+        new_node->type = NODE_TRANSITION;
+        if (ap_tile_attrs[src_node->tile_attr] & TILE_ATTR_LDGE)  {
+            new_node->adjacent_direction = 0;
+        } else if (src_node->tile_attr == 0x5e || src_node->tile_attr == 0x5f) {
+            new_node->adjacent_direction = DIR_U;
+            new_node->tile_attr = src_node->tile_attr ^ 0x1; // XXX
+        } else {
+            new_node->adjacent_direction = dir_opp[src_node->adjacent_direction];
+        }
+        snprintf(new_node->name, sizeof new_node->name, "0x%02X %s cross", XYMAPSCREEN(dst_xy), dir_names[new_node->adjacent_direction]);
+        assert_bp(false);
+
+        dst_node = ap_screen_commit_node(dst_screen, &new_node);
+    }
+    assert(dst_node != NULL);
+
+    LOGB("Attaching nodes from transition: %s <-> %s", dst_node->name, src_node->name);
+    src_node->adjacent_node = dst_node;
+    dst_node->adjacent_node = src_node;
+
+    return 0;
+}
+
+void
+ap_node_islocked_print(struct ap_node * node) {
+    bool unlockable;
+    const struct ap_room_tag * unlock_tag;
+    bool islocked = ap_node_islocked(node, &unlockable, &unlock_tag);
+    LOG("Node: %s; locked: %u; unlockable: %u; room tag: %s",
+            node->name, islocked, unlockable, ap_room_tag_print(unlock_tag));
+}
+
+bool
+ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_room_tag ** unlock_tag_out) {
+    assert(unlockable_out != NULL);
+    assert(unlock_tag_out != NULL);
+    *unlockable_out = false;
+    *unlock_tag_out = false;
+
+    if (node->type == NODE_KEYBLOCK) {
+        // Requires Big Key for dungeon
+        assert_bp(node->screen->dungeon_id < 16);
+        uint16_t bit = 1 << (15 - node->screen->dungeon_id);
+        return !(*ap_ram.sram_dungeon_bigkeys & bit);
+    }
+
+    // Is locked or unlockable
+    if (node->type != NODE_CHEST && node->type != NODE_TRANSITION) {
+        return false;
+    }
+
+    const struct ap_room_tag * unlock_tag = node->screen->room_tags[0];
+    if (unlock_tag == NULL || 
+        (node->type == NODE_TRANSITION && unlock_tag->result != ROOM_RESULT_OPEN_DOORS) ||
+        (node->type == NODE_CHEST && unlock_tag->result != ROOM_RESULT_CHEST)) {
+        unlock_tag = node->screen->room_tags[1];
+    }
+    if (unlock_tag == NULL || 
+        (node->type == NODE_TRANSITION && unlock_tag->result != ROOM_RESULT_OPEN_DOORS) ||
+        (node->type == NODE_CHEST && unlock_tag->result != ROOM_RESULT_CHEST)) {
+        unlock_tag = NULL;
+    }
+    *unlock_tag_out = unlock_tag;
+
+    if (!XYEQ(node->locked_xy, XY(0, 0))) {
+        uint8_t lock_attr = ap_map_attr(node->locked_xy);
+        if (node->type == NODE_TRANSITION) {
+            if (lock_attr < 0xF0) {
+                return false;
+            }
+
+            if (ap_door_attrs[node->door_type] & (DOOR_ATTR_SKEY | DOOR_ATTR_BKEY | DOOR_ATTR_BOMB)) {
+                *unlock_tag_out = NULL;
+                if (ap_door_attrs[node->door_type] & DOOR_ATTR_SKEY) {
+                    assert_bp(node->screen->dungeon_id < 16);
+                    bool available_keys = ap_ram.sram_dungeon_keys[node->screen->dungeon_id] > 0;
+                    if (*ap_ram.dungeon_id / 2 == node->screen->dungeon_id) {
+                        available_keys = available_keys || (*ap_ram.dungeon_current_keys > 0);
+                    }
+                    *unlockable_out = available_keys;
+                } else if (ap_door_attrs[node->door_type] & DOOR_ATTR_BKEY) {
+                    assert_bp(node->screen->dungeon_id < 16);
+                    uint16_t bit = 1 << (15 - node->screen->dungeon_id);
+                    *unlockable_out =  *ap_ram.sram_dungeon_bigkeys & bit;
+                } else if (ap_door_attrs[node->door_type] & DOOR_ATTR_BOMB) {
+                    *unlockable_out = true;
+                }
+
+                uint16_t bit = 0;
+                switch (node->tile_attr) {
+                case 0xF0: bit = 0x8000; break; // checked
+                case 0xF1: bit = 0x2000; break; // guess
+                case 0xF2: bit = 0x4000; break; // guess
+                case 0xF3: bit = 0x8000; break; // guess
+                case 0xF5: bit = 0x8000; break; // guess
+                case 0xF6: bit = 0x4000; break; // guess
+                case 0xF7: bit = 0x2000; break; // guess
+                case 0xF8: bit = 0x8000; break; // contradictory; maybe 0x1000?
+                case 0xF9: bit = 0x8000; break; // total guess
+                case 0xFA: bit = 0x8000; break; // total guess
+                }
+                assert_bp(bit != 0);
+                if (bit != 0) {
+                    uint16_t state = ap_ram.sram_room_state[node->screen->dungeon_room];
+                    if (node->screen->dungeon_room == *ap_ram.dungeon_room) {
+                        // Read from RAM instead of SRAM
+                        state = *ap_ram.room_state;
+                    }
+                    return !(state & bit);
+                }
+            }
+        }
+
+        if (node->lock_node == NULL) {
+            // Just-in-time assign switch unlock nodes
+            for (struct ap_node * sw_node = node->screen->node_list->next; sw_node != node->screen->node_list; sw_node = sw_node->next) {
+                if (sw_node->type == NODE_SWITCH) {
+                    LOGB("Assigning switch %s to unlock door %s", sw_node->name, node->name);
+                    node->lock_node = sw_node;
+                    break;
+                }
+            }
+        }
+        if (unlock_tag != NULL) {
+            switch (unlock_tag->action) {
+            case ROOM_ACTION_KILL_ENEMY:
+                *unlockable_out = true;
+                break;
+            case ROOM_ACTION_SWITCH_TOGGLE:
+            case ROOM_ACTION_SWITCH_HOLD:
+                *unlockable_out = (node->lock_node != NULL);
+                break;
+            case ROOM_ACTION_OPEN_CHEST:
+            case ROOM_ACTION_LIGHT_TORCHES:
+            case ROOM_ACTION_MOVE_BLOCK:
+            case ROOM_ACTION_PULL_LEVER:
+            case ROOM_ACTION_CLEAR_QUADRANT:
+            case ROOM_ACTION_CLEAR_ROOM:
+            case ROOM_ACTION_CLEAR_LEVEL:
+            case ROOM_ACTION_TURN_OFF_WATER:
+            case ROOM_ACTION_TURN_ON_WATER:
+            case ROOM_ACTION_NONE:
+                *unlockable_out = false;
+                break;
+            }
+        } else {
+            *unlockable_out = false;
+        }
+        if (node->type == NODE_TRANSITION && *ap_ram.room_trap_doors && node->screen->dungeon_room == *ap_ram.dungeon_room) {
+            return true;
+        }
+        if (node->type == NODE_CHEST) {
+            // An opened chest is not locked. The game's room state says so directly; its tiles read
+            // as a wall once the bot's map marks it solid (see ap_is_opened_chest_tile).
+            if (node->screen->dungeon_room != (uint16_t) -1 && node->tile_attr >= 0x58 && node->tile_attr <= 0x5D &&
+                    (ap_ram.sram_room_state[node->screen->dungeon_room] & (1 << (node->tile_attr - 0x58 + 4))))
+                return false;
+            return !(ap_tile_attrs[lock_attr] & TILE_ATTR_CHST || lock_attr == 0x27); // 0x27: opened chest
+        }
+        return false;
+    }
+    assert(node->type == NODE_TRANSITION);
+
+    // Overworld overlays (bombable walls)
+    if (node->lock_node != NULL && node->lock_node->type == NODE_OVERLAY) {
+        *unlockable_out = true;
+        return !(ap_ram.sram_overworld_state[node->lock_node->overlay_index] & 0x02);
+    }
+
+
+    if (ap_update_map_screen(false) != node->screen) {
+        return false;
+    }
+
+    return false;
+}

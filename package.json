@@ -35,6 +35,7 @@
     "ensure-apworld": "node tooling/apworld/ensure-apworld.mjs",
     "predev": "pnpm run ensure-wasm && pnpm run ensure-apworld",
     "dev": "pnpm --filter ./apps/desktop dev",
+    "bot:run": "node tooling/bot-runner/run-bot.mjs",
     "prebuild": "pnpm run ensure-wasm && pnpm run ensure-apworld",
     "prebuild:web": "pnpm run ensure-apworld",
     "build": "pnpm --filter ./apps/desktop package",
