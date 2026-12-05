@@ -16,6 +16,7 @@
 // The bot is off until WasmBotEnable(1). Off, BotBridge_FilterInput returns its input unchanged.
 #include "game_hooks_internal.h"
 #include <stdlib.h>
+#include <sys/stat.h>
 #include "../alttp-bot/alttp_public.h"
 #include "../alttp-bot/ap_cheat.h"
 #include "src/load_gfx.h"
@@ -102,9 +103,66 @@ static uint8_t *BotBase(uint32_t addr) {
   return g_bot_zeroes;
 }
 
-// Save states belong to the app's own slots; the bot's named snapshots are not supported.
-static int BotSave(const char *filename) { return -1; }
-static int BotLoad(const char *filename) { return -1; }
+// The bot's named snapshots: a whole game state, written through the core's own save-state code
+// (a spare slot, then renamed) so loading one runs the same fix-ups as the app's Load State
+// (WasmLoadState). A bare name goes to BOT_STATE_DIR/<name>.sav; a name with a slash is a path.
+// Next to each state the bot's map and stuck report at that moment are written (<path>.map,
+// <path>.stuck), so a run can start from the state with what the bot knew then; the bot's own
+// stuck-<frame> states skip them (the run's final map serves). 0 on success.
+#define BOT_STATE_DIR "/bot_states"
+#define BOT_STATE_SLOT 99
+#define BOT_STATE_SLOT_FILE "saves/save99.sav"
+void WasmLoadState(int slot);
+
+static void BotStatePath(char *out, size_t size, const char *name) {
+  if (strchr(name, '/') != NULL) {
+    snprintf(out, size, "%s", name);
+  } else {
+    mkdir(BOT_STATE_DIR, 0777);
+    snprintf(out, size, BOT_STATE_DIR "/%s.sav", name);
+  }
+}
+
+static int BotSave(const char *name) {
+  char path[256], extra[272];
+  BotStatePath(path, sizeof path, name);
+  mkdir("saves", 0777);
+  SaveLoadSlot(kSaveLoad_Save, BOT_STATE_SLOT);
+  if (rename(BOT_STATE_SLOT_FILE, path) != 0)
+    return -1;
+  if (g_bot_initialized && strncmp(name, "stuck-", 6) != 0) {
+    snprintf(extra, sizeof extra, "%s.map", path);
+    ap_map_export(extra);
+    snprintf(extra, sizeof extra, "%s.stuck", path);
+    ap_stuck_export(extra);
+  }
+  printf("[bot] saved state %s\n", path);
+  return 0;
+}
+
+static int BotLoad(const char *name) {
+  char path[256];
+  BotStatePath(path, sizeof path, name);
+  FILE *in = fopen(path, "rb");
+  if (in == NULL)
+    return -1;
+  mkdir("saves", 0777);
+  FILE *out = fopen(BOT_STATE_SLOT_FILE, "wb");
+  if (out == NULL) {
+    fclose(in);
+    return -1;
+  }
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+    fwrite(buf, 1, n, out);
+  fclose(in);
+  fclose(out);
+  WasmLoadState(BOT_STATE_SLOT);
+  remove(BOT_STATE_SLOT_FILE);
+  printf("[bot] loaded state %s\n", path);
+  return 0;
+}
 
 // Relic's grant ids, as armed in the chest override table (item_overrides.c), translated into the
 // alttpr receive ids the bot's item model was written for. Native ids (below 0x4C) are the same in
@@ -319,6 +377,18 @@ void WasmBotSeed(unsigned seed) { srand(seed); }
 // Frames the bot has ticked this run.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotFrame(void) { return (int)g_bot_frame; }
+
+// Save a state named stuck-<frame> at the first failure of each goal, at most |max| per run (0, the
+// default, saves none). For the headless runner; each state is a file in BOT_STATE_DIR.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSaveStuckStates(int max) { ap_stuck_save_states(max); }
+
+// Save or load a bot snapshot by name or path (see BotSave). 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotSaveState(const char *name) { return BotSave(name) == 0 ? 1 : 0; }
+
+EMSCRIPTEN_KEEPALIVE
+int WasmBotLoadState(const char *name) { return BotLoad(name) == 0 ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE
 int WasmBotIsEnabled(void) { return g_bot_enabled ? 1 : 0; }

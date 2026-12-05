@@ -12,10 +12,10 @@ const WASM_JS = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zel
 const JP10_SHA1 = 'E7E852F0159CE612E3911164878A9B08B3CB9060';
 const COPIER_HEADER = 512;
 const ROM_BANK = 0x8000;
-const MEMFS = { assets: '/zelda3_assets.dat', rom: '/alttp_bot_rom.sfc', map: '/alttp_bot_map.txt', stuck: '/alttp_bot_stuck.txt' };
+const MEMFS = { assets: '/zelda3_assets.dat', rom: '/alttp_bot_rom.sfc', map: '/alttp_bot_map.txt', stuck: '/alttp_bot_stuck.txt', states: '/bot_states', start: '/bot_start.sav' };
 const OUT_FILES = { map: 'alttp-bot-map.txt', stuck: 'alttp-bot-stuck-report.txt' };
 const CHUNK = 600;
-const SUMMARY_LINE = /^\[bot\] (cheat|skipped)/;
+const SUMMARY_LINE = /^\[bot\] (cheat|skipped|saved state|loaded state)/;
 
 const VALUE_OPTIONS = {
   '--frames': (o, v) => { o.frames = Number(v); },
@@ -29,9 +29,12 @@ const VALUE_OPTIONS = {
   '--stuck': (o, v) => { o.stuck = v; },
   '--out': (o, v) => { o.out = v; },
   '--cheat': (o, v) => { o.cheats.push(v); },
+  '--state': (o, v) => { o.state = v; },
+  '--save-every': (o, v) => { o.saveEvery = Number(v); },
+  '--stuck-states': (o, v) => { o.stuckStates = Number(v); },
 };
 
-const defaults = () => ({ frames: 10000, seed: 1, data: join(homedir(), '.config', 'relic-of-the-past', 'Data'), profile: 'rando', cheats: [], verbose: false });
+const defaults = () => ({ frames: 10000, seed: 1, saveEvery: 0, stuckStates: 8, data: join(homedir(), '.config', 'relic-of-the-past', 'Data'), profile: 'rando', cheats: [], verbose: false });
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 
@@ -46,7 +49,8 @@ const parseArgs = (argv) => {
     if (i + 1 >= argv.length) throw new Error(`${flag} needs a value`);
     set(opts, argv[++i]);
   }
-  if (!isCount(opts.frames) || !isCount(opts.seed)) throw new Error('--frames and --seed take whole numbers');
+  if (![opts.frames, opts.seed, opts.saveEvery, opts.stuckStates].every(isCount)) throw new Error('--frames, --seed, --save-every and --stuck-states take whole numbers');
+  if (opts.saveEvery > 0 && !opts.out) throw new Error('--save-every needs --out');
   return opts;
 };
 
@@ -88,14 +92,17 @@ const required = (value, message) => {
   return value;
 };
 
+const sidecar = (state, ext) => (state !== undefined && existsSync(`${state}.${ext}`) ? `${state}.${ext}` : undefined);
+
 const resolveInputs = (opts) => {
   required(existsSync(WASM_JS) || undefined, `no WASM core at ${WASM_JS}; build it with node core/wasm-build/build.mjs`);
   return {
     assets: required(opts.assets ?? filesIn(join(opts.data, 'assets'), '.dat')[0], `no assets blob in ${opts.data}/assets (use --assets FILE)`),
     rom: required(pickRom(opts), `no ROM in ${opts.data}/roms (use --rom FILE)`),
     sram: pickSram(opts),
-    map: orDefault(opts.map, join(opts.data, 'bot', 'alttp-bot-map.txt')),
-    stuck: orDefault(opts.stuck, join(opts.data, 'bot', 'alttp-bot-stuck-report.txt')),
+    state: opts.state,
+    map: orDefault(opts.map, sidecar(opts.state, 'map') ?? join(opts.data, 'bot', 'alttp-bot-map.txt')),
+    stuck: orDefault(opts.stuck, sidecar(opts.state, 'stuck') ?? join(opts.data, 'bot', 'alttp-bot-stuck-report.txt')),
   };
 };
 
@@ -117,6 +124,7 @@ const stageFiles = (mod, inputs) => {
   mod.FS.writeFile(MEMFS.rom, readFileSync(inputs.rom));
   if (inputs.map) mod.FS.writeFile(MEMFS.map, readFileSync(inputs.map));
   if (inputs.stuck) mod.FS.writeFile(MEMFS.stuck, readFileSync(inputs.stuck));
+  if (inputs.state) mod.FS.writeFile(MEMFS.start, readFileSync(inputs.state));
 };
 
 const setCheat = (call, spec) => {
@@ -129,14 +137,24 @@ const startBot = (call, opts, inputs) => {
   call('WasmInitHeadless');
   call('WasmLoadSram');
   if (call('WasmBotSetRomFile', MEMFS.rom) !== 1) throw new Error(`the core could not read ${inputs.rom}`);
+  if (inputs.state && call('WasmBotLoadState', MEMFS.start) !== 1) throw new Error(`the core could not load ${inputs.state}`);
   call('WasmBotSeed', opts.seed);
+  if (opts.out) call('WasmBotSaveStuckStates', opts.stuckStates);
   opts.cheats.forEach((spec) => setCheat(call, spec));
   if (call('WasmBotEnable', 1) !== 1) throw new Error('the bot would not start');
 };
 
-const playFrames = (call, frames) => {
+const nextStop = (done, frames, saveEvery) => {
+  const toSave = saveEvery > 0 ? saveEvery - (done % saveEvery) : Infinity;
+  return Math.min(CHUNK, frames - done, toSave);
+};
+
+const playFrames = (call, opts) => {
   const start = performance.now();
-  for (let done = 0; done < frames; done += CHUNK) call('WasmBotRunFrames', Math.min(CHUNK, frames - done));
+  for (let done = 0; done < opts.frames;) {
+    done += call('WasmBotRunFrames', nextStop(done, opts.frames, opts.saveEvery));
+    if (opts.saveEvery > 0 && done % opts.saveEvery === 0) call('WasmBotSaveState', `frame-${String(done).padStart(8, '0')}`);
+  }
   return (performance.now() - start) / 1000;
 };
 
@@ -146,7 +164,10 @@ const writeOutputs = (mod, out, log) => {
     if (mod.FS.analyzePath(MEMFS[key]).exists) writeFileSync(join(out, name), mod.FS.readFile(MEMFS[key]));
   }
   writeFileSync(join(out, 'run.log'), `${log.join('\n')}\n`);
-  console.log(`wrote the map, stuck report and log to ${resolve(out)}`);
+  const states = mod.FS.analyzePath(MEMFS.states).exists ? mod.FS.readdir(MEMFS.states).filter((n) => !n.startsWith('.')) : [];
+  if (states.length > 0) mkdirSync(join(out, 'states'), { recursive: true });
+  for (const name of states) writeFileSync(join(out, 'states', name), mod.FS.readFile(`${MEMFS.states}/${name}`));
+  console.log(`wrote the map, stuck report, log and ${states.length} state files to ${resolve(out)}`);
 };
 
 const main = async () => {
@@ -157,7 +178,7 @@ const main = async () => {
   stageFiles(mod, inputs);
   console.log(`rom ${inputs.rom}\nsave ${inputs.sram ?? '(fresh)'}\nmap ${inputs.map ?? '(empty)'}\nseed ${opts.seed}, ${opts.frames} frames`);
   startBot(call, opts, inputs);
-  const secs = playFrames(call, opts.frames);
+  const secs = playFrames(call, opts);
   call('WasmBotExportMemory');
   console.log(`played ${opts.frames} frames (bot ticked ${call('WasmBotFrame')}) in ${secs.toFixed(1)} s, ${Math.round(opts.frames / Math.max(secs, 1e-3))} frames/s`);
   if (opts.out) writeOutputs(mod, opts.out, log);
