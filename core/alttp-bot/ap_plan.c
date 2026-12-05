@@ -21,6 +21,8 @@
 #define GOAL_SCORE_UNSATISFIABLE    (INT_MAX-1)
 #define GOAL_SCORE_GT_LIMIT         (INT_MAX)
 #define GOAL_SCORE_COMPLETE         (-2)
+#define AP_BOMB_STEP_BACK_FRAMES 20
+#define AP_BOMB_FUSE_FRAMES 300
 static int ap_goal_score(struct ap_goal * goal, int max_cost);
 
 const char * const ap_goal_type_names[] = {
@@ -654,6 +656,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         }
         break;
     case TASK_BOMB:;
+        static uint64_t bomb_placed_at;
         bool active_bomb = false;
         for (size_t i = 0; i < N_ANCILLIA; i++) {
             if (ap_ancillia[i].type == 0x07) {
@@ -685,10 +688,17 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             JOYPAD_CLEAR(Y);
             if (active_bomb) {
                 task->state++;
+                task->timeout = AP_BOMB_FUSE_FRAMES;  // the fuse and blast run about 200 frames from here
+                bomb_placed_at = ap_frame;
             }
             break;
         case 3:
-            // TODO: Dodge the bomb
+            // Step back from the bomb: standing by it when it goes off costs a heart.
+            if (active_bomb && ap_frame - bomb_placed_at < AP_BOMB_STEP_BACK_FRAMES
+                    && task->node != NULL && task->node->adjacent_direction) {
+                static const uint8_t away[] = { 0, 2, 1, 4, 3 };
+                ap_joypad_setdir(joypad, away[task->node->adjacent_direction]);
+            }
             if (!active_bomb) {
                 ap_update_map_screen(true);  // the blast may have opened a wall: re-read the room
                 return RC_DONE;
