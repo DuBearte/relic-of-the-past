@@ -185,6 +185,13 @@ ap_sprites_update() {
                 break;
         }
 
+        // A guard's probe: an invisible, harmless type 0x41 sprite (sprite_C = the guard's slot + 1)
+        // that flies off to look for Link. Not an enemy to fight or steer around.
+        if (sprite->type == 0x41 && ap_ram.sprite_c[i] != 0) {
+            sprite->active = false;
+            sprite->attrs = 0;
+        }
+
         sprite->hitbox_tl = XY(ap_ram.sprite_x_lo[i], ap_ram.sprite_y_lo[i]);
         sprite->hitbox_tl.x += ap_ram.sprite_x_hi[i] << 8u;
         sprite->hitbox_tl.y += ap_ram.sprite_y_hi[i] << 8u;

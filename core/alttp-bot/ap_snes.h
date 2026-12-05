@@ -78,6 +78,7 @@ extern bool ap_manual_mode;
     X(sprite_y_hi,          uint8_t,   0x7E0D20)   \
     X(sprite_x_hi,          uint8_t,   0x7E0D30)   \
     X(sprite_spawned,       uint8_t,   0x7E0D80)   \
+    X(sprite_c,             uint8_t,   0x7E0DB0)   \
     X(sprite_state,         uint8_t,   0x7E0DD0)   \
     X(ancilla_type,         uint8_t,   0x7E0C4A)   \
     X(sprite_type,          uint8_t,   0x7E0E20)   \
@@ -543,7 +544,7 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0x3E] = SPRITE_ATTR_ENMY, // Rock Rupee Crabs
     [0x3F] = SPRITE_ATTR_ENMY, // Tutorial Soldiers from beginning of game
     
-    [0x40] = SPRITE_ATTR_ENMY /*| SPRITE_ATTR_BLKF */, // Hyrule Castle Barrier to Agahnims Tower
+    [0x40] = SPRITE_ATTR_ENMY | SPRITE_ATTR_NVUL /*| SPRITE_ATTR_BLKF */, // Hyrule Castle Barrier to Agahnims Tower
     [0x41] = SPRITE_ATTR_ENMY, // Soldier
     [0x42] = SPRITE_ATTR_ENMY, // Blue Soldier
     [0x43] = SPRITE_ATTR_ENMY, // Red Spear Soldier

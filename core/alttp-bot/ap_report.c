@@ -13,11 +13,14 @@
 #define SRAM_ROOM_CHEST_BIT 0x10
 #define AP_ANCILLA_SLOTS 10
 #define AP_ANCILLA_ITEM_RECEIPT 0x22
+#define SPRITE_STATE_ACTIVE 0x09
+#define SPRITE_STATE_DYING 0x06
 
 static struct {
     unsigned long items;
     unsigned long damage; // in eighths of a heart
     unsigned long deaths;
+    unsigned long kills;
     unsigned long goals_failed;
     unsigned long goals_failed_distinct;
     uint8_t rooms_seen[AP_GAME_ROOMS];
@@ -26,6 +29,7 @@ static struct {
     uint8_t last_module;
     uint8_t last_link_state;
     uint8_t last_ancilla[AP_ANCILLA_SLOTS];
+    uint8_t last_sprite_state[N_SPRITES];
     bool started;
 } run;
 
@@ -54,7 +58,13 @@ ap_report_tick(void) {
         for (int i = 0; i < AP_ANCILLA_SLOTS; i++) {
             if (ap_ram.ancilla_type[i] == AP_ANCILLA_ITEM_RECEIPT && run.last_ancilla[i] != AP_ANCILLA_ITEM_RECEIPT) run.items++;
         }
+        // An enemy going from active to its death animation (sword, arrow, bomb or anything else).
+        for (size_t i = 0; i < N_SPRITES; i++) {
+            if ((ap_sprites[i].attrs & SPRITE_ATTR_ENMY) && ap_sprites[i].state == SPRITE_STATE_DYING
+                    && run.last_sprite_state[i] == SPRITE_STATE_ACTIVE) run.kills++;
+        }
     }
+    for (size_t i = 0; i < N_SPRITES; i++) run.last_sprite_state[i] = ap_sprites[i].state;
     if (module == MODULE_DUNGEON && *ap_ram.dungeon_room < AP_GAME_ROOMS) {
         run.rooms_seen[*ap_ram.dungeon_room] = 1;
     } else if ((module == MODULE_OVERWORLD || module == MODULE_OVERWORLD_SPECIAL) && *ap_ram.overworld_index < AP_GAME_AREAS) {
@@ -160,6 +170,7 @@ ap_report_print(void) {
     printf("[bot] run: rooms seen %d, overworld areas seen %d\n", count_set(run.rooms_seen, AP_GAME_ROOMS),
         have_totals ? count_areas(run.areas_seen, &totals) : count_set(run.areas_seen, AP_GAME_AREAS));
     printf("[bot] run: damage taken %lu.%03lu hearts, deaths %lu\n", run.damage / 8, (run.damage % 8) * 125, run.deaths);
+    printf("[bot] run: enemies killed %lu\n", run.kills);
     printf("[bot] run: goals failed %lu (%lu distinct)\n", run.goals_failed, run.goals_failed_distinct);
     if (have_totals) {
         print_coverage(&totals);
