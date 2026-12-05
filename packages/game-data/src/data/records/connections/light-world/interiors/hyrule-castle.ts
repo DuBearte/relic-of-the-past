@@ -105,6 +105,24 @@ const LW_INTERIORS_HYRULE_CASTLE_CONNECTIONS: ConnectionRecord[] = [
     gameId: { entranceId: 56, exitId: 57 },
     tags: [],
   },
+  {
+    id: 'connection-1636',
+    screenId: 'screen-171',
+    toConnectionId: 'connection-1637',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    tags: [],
+  },
+  {
+    id: 'connection-1637',
+    screenId: 'screen-227',
+    toConnectionId: 'connection-1636',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    tags: [],
+  },
 ];
 
 export { LW_INTERIORS_HYRULE_CASTLE_CONNECTIONS };

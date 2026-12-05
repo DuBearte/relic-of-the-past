@@ -11,6 +11,7 @@ const INDOORS = 0x10000;
 const GIVE_UP_AFTER_CHUNKS = 15;
 const UNPLANNED_CHUNK_WEIGHT = 5;
 const RETRY_AFTER_CHUNKS = 40;
+const STEERS_PER_UNPLANNED_CHEST = 2;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
 
@@ -78,8 +79,18 @@ const candidates = (brain, state, skipped) => {
     .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
 };
 
+// An entrance connection's game id, or its target screen's entrance when the connection has none
+// (most overworld entrances in the dataset carry the id on the screen only).
+const gameIdOf = (brain, step) => {
+  const connection = brain.data.get('connection', step.connectionId);
+  const gameId = connection?.gameId;
+  if (connection?.kind !== 'entrance' || gameId?.entranceId !== undefined) return gameId;
+  const entranceId = brain.data.get('screen', step.to)?.gameId?.entranceId;
+  return entranceId === undefined ? gameId : { ...gameId, entranceId };
+};
+
 const steerToward = (brain, call, answer, blocked) => {
-  for (const step of answer.steps) step.gameId = brain.data.get('connection', step.connectionId)?.gameId;
+  for (const step of answer.steps) step.gameId = gameIdOf(brain, step);
   const screens = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.from)));
   const next = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.to)));
   for (let i = answer.steps.length - 1; i >= 0; i--) {
@@ -133,20 +144,37 @@ const steer = ({ brain, call, log, blocked }, options) => {
 const createChooser = (brain, mod, call, log) => {
   const backoff = createBackoff();
   const blocked = new Set();
+  const steeredFor = new Map();
   let current = null;
   let chunks = 0;
   let idleSaid = false;
+  let options = [];
   const pick = () => {
     const state = readState(brain, mod, call);
-    const options = candidates(brain, state, backoff.skipped);
+    options = candidates(brain, state, backoff.skipped);
     current = goToChest(call, log, options) ?? steer({ brain, call, log, blocked }, options);
     chunks = 0;
     if (current) idleSaid = false;
     else if (!idleSaid) log(`[brain] nothing to go for from ${state.from} (${options.length} unopened chests); the bot explores on its own`);
     if (!current) idleSaid = true;
   };
+  // The bot's map has the chest but no path to it yet (seen through a wall, or the way in is a door
+  // it has never used): walk the dataset route toward it instead of giving up.
+  const steerUnplanned = () => {
+    const option = options.find((o) => o.check.id === current.id);
+    const steers = steeredFor.get(current.id) ?? 0;
+    if (!option?.answer || steers >= STEERS_PER_UNPLANNED_CHEST) return false;
+    call('WasmBotGoToCancel');
+    const toward = steer({ brain, call, log, blocked }, [option]);
+    if (!toward) return false;
+    steeredFor.set(current.id, steers + 1);
+    current = toward;
+    chunks = 0;
+    return true;
+  };
   const settle = () => {
     const status = call('WasmBotGoToActive');
+    if (status === 2 && !current.steering && steerUnplanned()) return false;
     if (status !== 0) {
       chunks += status === 1 ? 1 : UNPLANNED_CHUNK_WEIGHT;
       if (chunks < GIVE_UP_AFTER_CHUNKS) return false;

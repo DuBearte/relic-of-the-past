@@ -950,8 +950,8 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
             new_node->tile_attr = ap_map_attr_from_ram(XY(new_node->tl.x, new_node->tl.y - 16));
             new_node->adjacent_direction = DIR_U;
             snprintf(new_node->name, sizeof new_node->name, "hole 0x%02zx", i);
-            LOG("Hole %zu (entrance %#x) at " PRIXY ", attr %#x", i, ap_ram.over_hle_ids[i], new_node->tl.x, new_node->tl.y - 16, new_node->tile_attr);
-            ap_screen_commit_node(screen, &new_node);
+            if (ap_screen_commit_node(screen, &new_node) == NULL)
+                continue;
             new_node_count++;
         }
     }

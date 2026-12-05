@@ -512,21 +512,28 @@ next_point:;
     rename("map.pbm.tmp", "map.pbm");
 }
 
+// Node-to-node distances are cached per screen and only redone while Link is on that screen; redo
+// them for every screen in the map.
+void
+ap_map_update_all_distances(void) {
+    for (struct xy xy = XY(0, 0); xy.y < 0x8000; xy.y += 0x100) {
+        for (xy.x = 0; xy.x < 0xC000; xy.x += 0x100) {
+            struct ap_screen * s = map_screens[XYMAPSCREEN(xy)];
+            if (s == NULL || !XYEQ(s->tl, xy)) continue;
+            ap_map_screen_update_distances(s);
+        }
+    }
+}
+
 void
 ap_map_tick() {
-    // Node-to-node distances are cached per screen; hookshot hops change them. Redo them all once
-    // when the hookshot comes (or goes), so the planner sees the routes it opens.
+    // Hookshot hops change the cached distances. Redo them all once when the hookshot comes (or
+    // goes), so the planner sees the routes it opens.
     static bool had_hookshot = false;
     if (ap_has_hookshot() != had_hookshot) {
         had_hookshot = ap_has_hookshot();
         LOGB("Hookshot %s: recomputing screen distances", had_hookshot ? "gained" : "lost");
-        for (struct xy xy = XY(0, 0); xy.y < 0x8000; xy.y += 0x100) {
-            for (xy.x = 0; xy.x < 0xC000; xy.x += 0x100) {
-                struct ap_screen * s = map_screens[XYMAPSCREEN(xy)];
-                if (s == NULL || !XYEQ(s->tl, xy)) continue;
-                ap_map_screen_update_distances(s);
-            }
-        }
+        ap_map_update_all_distances();
     }
 
     struct ap_screen * screen = ap_update_map_screen(false);
