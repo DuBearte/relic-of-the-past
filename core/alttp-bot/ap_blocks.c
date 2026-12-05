@@ -266,10 +266,11 @@ ap_blocks_pending(const struct ap_screen * screen) {
     return false;
 }
 
+// A block script of ours, or a hand-written script (ap_scripts) that still owns this room's puzzle.
 static bool
 has_block_script(struct ap_screen * screen) {
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next)
-        if (node->type == NODE_SCRIPT && strncmp(node->name, "Script: Push blocks", 19) == 0) return true;
+        if (node->type == NODE_SCRIPT && node->script->type == SCRIPT_SEQUENCE) return true;
     return false;
 }
 

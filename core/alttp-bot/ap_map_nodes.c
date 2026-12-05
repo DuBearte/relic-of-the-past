@@ -2,8 +2,22 @@
 #include "ap_blocks.h"
 
 static const struct ap_script ap_scripts[] = {
+    {
+        .start_tl = XY(0xaaf0, 0x2340),
+        .start_item = INVENTORY_BOMBS,
+        .sequence = "Yvvv>v<vv^^>>>vv<UA>^^<<<^<<vvv>vv>>>>>",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Blind's House Block Puzzle",
+    },
     // Kill rooms, key carriers and bosses are no longer listed here: ap_map_add_kill_nodes_to_screen
     // makes their goals from what is in the room (roadmap 15, #24).
+    {
+        .start_tl = XY(0x0058, 0x0681),
+        .start_item = -1,
+        .sequence = "DDDDDD",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Jump into Kak well",
+    },
     {
         .start_tl = XY(0x4190, 0x0958),
         .start_item = -1,
