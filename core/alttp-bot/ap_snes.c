@@ -142,6 +142,7 @@ ap_sprites_update() {
         sprite->subtype = ap_ram.sprite_subtype1[i] | (ap_ram.sprite_subtype2[i] << 8);
         sprite->interaction = ap_ram.sprite_interaction[i];
         sprite->hp = ap_ram.sprite_hp[i];
+        sprite->ai_state = ap_ram.sprite_ai_state[i];
         sprite->drop = ap_ram.sprite_drop[i] == 0x03 ? 0 : ap_ram.sprite_drop[i];
 
         sprite->attrs = ap_sprite_attrs_for_type(sprite->type, sprite->subtype, *ap_ram.dungeon_room);

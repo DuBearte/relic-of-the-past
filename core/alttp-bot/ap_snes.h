@@ -78,6 +78,7 @@ extern bool ap_manual_mode;
     X(sprite_y_hi,          uint8_t,   0x7E0D20)   \
     X(sprite_x_hi,          uint8_t,   0x7E0D30)   \
     X(sprite_spawned,       uint8_t,   0x7E0D80)   \
+    X(sprite_ai_state,      uint8_t,   0x7E0D80)   \
     X(sprite_c,             uint8_t,   0x7E0DB0)   \
     X(sprite_state,         uint8_t,   0x7E0DD0)   \
     X(ancilla_type,         uint8_t,   0x7E0C4A)   \
@@ -454,6 +455,7 @@ extern struct ap_sprite {
     uint8_t interaction;
     int8_t hp;
     uint8_t drop;
+    uint8_t ai_state;
 
     bool active;
 

@@ -89,6 +89,9 @@ ap_enemy_to_strike(struct xy link)
 #define AP_HOLD_PX 32    // along the facing axis: closer than this, hold and let it come
 #define AP_AXIS_SLACK_PX 8 // see ap_defend
 #define AP_SWING_PX 36   // along the facing axis: start the swing (the blade takes a few frames)
+#define AP_SPRITE_BALL_N_CHAIN 0x6A
+#define AP_BALL_N_CHAIN_SWINGING 2 // its AI state: 2 swings the ball, 3 throws it
+#define AP_BALL_REACH_PX 72
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
 
 static bool
@@ -100,11 +103,32 @@ ap_enemy_engageable(int i, struct xy link)
     return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= AP_ENGAGE_PX;
 }
 
+// A ball-and-chain trooper swinging or throwing its ball within reach: step straight away from it
+// until the ball is reeled in. Its ball hits for a full heart well beyond sword range.
+static bool
+ap_dodge_ball(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_BALL_N_CHAIN || e->ai_state < AP_BALL_N_CHAIN_SWINGING) continue;
+        int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
+        int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
+        if (abs(dx) + abs(dy) > AP_BALL_REACH_PX) continue;
+        ap_joypad_setdir(joypad, 0);
+        if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
+        else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
+        JOYPAD_CLEAR(B);
+        return true;
+    }
+    return false;
+}
+
 static bool
 ap_defend(uint16_t * joypad, struct xy link)
 {
     static int engaged = -1;
     if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF) return false;
+    if (ap_dodge_ball(joypad, link)) return true;
     // Keep on the enemy being fought, unless another one is clearly closer (it would hit first).
     int nearest = ap_enemy_to_strike(link);
     bool keep = ap_enemy_engageable(engaged, link);
