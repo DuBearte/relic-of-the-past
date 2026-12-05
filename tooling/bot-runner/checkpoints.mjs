@@ -27,6 +27,8 @@ const ITEM_BYTES = {
 const HEALTH_CAP = 0x36c;
 const HEALTH = 0x36d;
 const BIG_KEYS = 0x366;
+const RUPEES_SHOWN = 0x360;
+const RUPEES = 0x362;
 const PROGRESS = 0x3c5;
 const PROGRESS_FLAGS = 0x3c6;
 const DARK_WORLD = 0x3ca;
@@ -108,6 +110,8 @@ const giveItems = (ram, cp) => {
   ram.set(SRAM + PROGRESS_FLAGS, progress >= DEFAULT_PROGRESS ? UNCLE_GONE_AND_ZELDA_SAFE : 0);
   ram.set(SRAM + DARK_WORLD, cp.darkworld ? DARK_WORLD_FLAG : 0);
   ram.set16(SRAM + BIG_KEYS, bigKeyBits(cp));
+  ram.set16(SRAM + RUPEES_SHOWN, items.rupees ?? 0);
+  ram.set16(SRAM + RUPEES, items.rupees ?? 0);
 };
 
 const enterDungeon = (core, room) => {
