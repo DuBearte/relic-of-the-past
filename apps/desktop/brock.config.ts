@@ -88,6 +88,7 @@ export default defineBrockConfig({
         'vite-plugin-node-polyfills/shims/global',
       ],
       worker: ['fs', 'crypto', 'path', 'js-yaml'],
+      exclude: ['@drizztdourden08/brock-input/ensure-addon'],
     },
   },
   packaging: {

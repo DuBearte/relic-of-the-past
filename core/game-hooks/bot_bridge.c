@@ -1,0 +1,210 @@
+/* @layer core-game-hooks @kind native */
+// Bridge between the ALttP randomizer bot (core/alttp-bot, from github.com/zbanks/alttp) and the
+// game core. Upstream, the bot was linked into a patched Snes9x and given two things: a pointer
+// for any SNES address, and the joypad word for each frame. This file supplies both from the
+// decompiled core instead.
+//
+// Memory: the core keeps work RAM in g_ram with the SNES layout, so banks 7E/7F (and the low
+// 8 KiB WRAM mirror in banks 00-3F) map straight onto it. The bot also reads a dozen ROM tables
+// (hitboxes, entrance coordinates, overworld tile attributes). The core does not keep the ROM,
+// so the host hands it over once with WasmBotSetRomFile, and LoROM addresses index that copy.
+// Anything else reads as zeroes.
+//
+// Input: the core's input word is the SNES joypad word with its 16 bits in reverse order
+// (NMI_ReadJoypads undoes it), so the filter reverses, lets the bot edit, and reverses back.
+//
+// The bot is off until WasmBotEnable(1). Off, BotBridge_FilterInput returns its input unchanged.
+#include "game_hooks_internal.h"
+#include <stdlib.h>
+#include "../alttp-bot/alttp_public.h"
+#include "src/load_gfx.h"
+
+static uint8 *g_bot_rom;
+static uint32 g_bot_rom_size;
+static bool g_bot_enabled;
+static bool g_bot_initialized;
+static uint32 g_bot_frame;
+static uint32 g_bot_menu_frame;
+static bool g_bot_skip_pending;
+static const char *g_bot_info;
+static uint8 g_bot_zeroes[0x10000];
+
+// The bot's overworld walkability check copies the game's Overworld_GetTileAttributeAtLocation,
+// reading the map16->map8 table (0F8000) and the map8->tile attribute table (0FFD94) from the ROM.
+// The core runs on its own extracted copies of those tables, which need not match the ROM handed to
+// the bot (a different region, or the core's own fixes), so both ranges read the core's tables:
+// the bot then sees the same collision the game does.
+#define BOT_MAP16_TO_MAP8 0x0f8000
+#define BOT_MAP8_TO_TILEATTR 0x0ffd94
+#define BOT_MAP8_TO_TILEATTR_SIZE 0x200
+
+static uint8_t *BotCoreTable(uint32_t addr) {
+  if (addr >= BOT_MAP16_TO_MAP8 && addr - BOT_MAP16_TO_MAP8 < kMap16ToMap8_SIZE)
+    return (uint8_t *)GetMap16toMap8Table() + (addr - BOT_MAP16_TO_MAP8);
+  if (addr >= BOT_MAP8_TO_TILEATTR && addr - BOT_MAP8_TO_TILEATTR < BOT_MAP8_TO_TILEATTR_SIZE)
+    return (uint8_t *)GetMap8toTileAttr() + (addr - BOT_MAP8_TO_TILEATTR);
+  return NULL;
+}
+
+static uint8_t *BotBase(uint32_t addr) {
+  uint32 bank = (addr >> 16) & 0xff;
+  uint32 off = addr & 0xffff;
+  uint8_t *core_table = BotCoreTable(addr & 0x7fffff);
+  if (core_table != NULL)
+    return core_table;
+  if (bank == 0x7e || bank == 0x7f)
+    return &g_ram[addr - 0x7e0000];
+  if ((bank & 0x7f) < 0x40 && off < 0x2000)
+    return &g_ram[off];
+  if (off & 0x8000) {
+    uint32 linear = (bank & 0x7f) * 0x8000 + (off & 0x7fff);
+    if (g_bot_rom != NULL && linear < g_bot_rom_size)
+      return &g_bot_rom[linear];
+  }
+  static int warned;
+  if (warned < 16) {
+    warned++;
+    printf("[bot] unmapped read at %06x\n", addr);
+  }
+  return g_bot_zeroes;
+}
+
+// Save states belong to the app's own slots; the bot's named snapshots are not supported.
+static int BotSave(const char *filename) { return -1; }
+static int BotLoad(const char *filename) { return -1; }
+
+static struct ap_snes9x g_bot_emu = {
+  .base = BotBase,
+  .save = BotSave,
+  .load = BotLoad,
+  .info_string_ptr = &g_bot_info,
+};
+
+static void BotSkipIntro(void);
+
+static uint16 Reverse16(uint16 v) {
+  uint16 r = 0;
+  for (int i = 0; i < 16; i++, v >>= 1)
+    r = (uint16)((r << 1) | (v & 1));
+  return r;
+}
+
+static bool BotInMenus(void) {
+  return main_module_index == MODULE_INTRO || main_module_index == MODULE_FILE_SELECT ||
+         main_module_index == MODULE_ATTRACT;
+}
+
+// Before a save is loaded, the bot (which only plays) would sit on the title screen forever. Tap
+// Start through the title and the attract demo, and on file select to load the highlighted file.
+// Copy, erase and name entry are left alone; the spawn choice that follows a file with progress takes
+// its first entry (A). The intro skip waits for the file's own story state.
+#define BOT_SNES_START 0x1000
+#define BOT_SNES_A 0x0080
+#define BOT_MODULE_SPAWN_SELECT 0x1b  // Module1B_SpawnSelect: "Start from Link's House / Sanctuary"
+#define BOT_MODULE_LOAD_FILE 5  // Module05_LoadFile: the chosen file is in WRAM from here on
+
+int BotBridge_FilterInput(int inputs) {
+  if (!g_bot_enabled)
+    return inputs;
+  if (BotInMenus()) {
+    g_bot_skip_pending = true;
+    return (g_bot_menu_frame++ & 8) ? Reverse16(BOT_SNES_START) : 0;
+  }
+  if (main_module_index == BOT_MODULE_SPAWN_SELECT)
+    return (g_bot_menu_frame++ & 8) ? Reverse16(BOT_SNES_A) : 0;
+  if (g_bot_skip_pending && main_module_index >= BOT_MODULE_LOAD_FILE) {
+    g_bot_skip_pending = false;
+    BotSkipIntro();
+  }
+  uint16 joypad = Reverse16((uint16)inputs);
+  uint8 sword_before = link_sword_type;
+  ap_tick(g_bot_frame++, &joypad);
+  // The bot's cheats can hand Link a sword by writing the inventory byte; the game only loads a
+  // sword's graphics when one is received or an area loads, so load them here or the swing draws
+  // with whatever tiles were there.
+  if (link_sword_type != sword_before)
+    DecompressSwordGraphics();
+  return Reverse16(joypad);
+}
+
+// Load the user's ROM from the module filesystem. A copier header (512 bytes) is skipped.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotSetRomFile(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (f == NULL)
+    return 0;
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  long skip = (size % 0x8000) == 512 ? 512 : 0;
+  uint8 *buf = malloc(size - skip);
+  if (buf == NULL) {
+    fclose(f);
+    return 0;
+  }
+  fseek(f, skip, SEEK_SET);
+  size_t got = fread(buf, 1, size - skip, f);
+  fclose(f);
+  free(g_bot_rom);
+  g_bot_rom = buf;
+  g_bot_rom_size = (uint32)got;
+  return 1;
+}
+
+// The bot was written for alttpr's Open mode, which has no rainy-night intro; the core only plays
+// Standard. Enabling the bot during the intro moves the story to where Open mode starts: Zelda
+// rescued (progress 2, which also ends the rain and sets the castle to its after-escape state) and
+// Uncle gone from the house (flag 0x10). Uncle's own flag (0x01) stays clear, so he still waits in
+// the secret passage with his item. A follower left from the intro (Zelda's telepathy, 5, or Zelda
+// herself, 1) is dropped. The new state shows from the next area load.
+static void BotSkipIntro(void) {
+  if (sram_progress_indicator >= 2)
+    return;
+  sram_progress_indicator = 2;
+  sram_progress_flags |= 0x10;
+  if (follower_indicator == 1 || follower_indicator == 5)
+    follower_indicator = 0;
+  if (savegame_map_icons_indicator < 1)
+    savegame_map_icons_indicator = 1;
+  printf("[bot] skipped the intro: story set to Open mode's start\n");
+}
+
+// Turn the bot on or off. The first enable initializes it, which needs the ROM loaded first.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotEnable(int on) {
+  if (on && g_bot_rom == NULL)
+    return 0;
+  if (on && BotInMenus())
+    g_bot_skip_pending = true;
+  else if (on)
+    BotSkipIntro();
+  if (on && !g_bot_initialized) {
+    ap_init(&g_bot_emu);
+    g_bot_initialized = true;
+    g_bot_frame = 0;
+  } else if (on && !g_bot_enabled) {
+    ap_plan_resume();  // turning the bot back on wakes it from manual mode, if it gave up
+  }
+  g_bot_enabled = on != 0;
+  return 1;
+}
+
+// Write what the bot has learned for the host to keep: its map (every screen, node and tile it has
+// seen) to AP_MAP_FILE and its stuck report (failed goals, counted across runs) to AP_STUCK_FILE.
+// Each is written to a temporary file and renamed, so neither is ever half written. The next run
+// imports both on its first tick. Returns 0 before the bot has run.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotExportMemory(void) {
+  if (!g_bot_initialized || g_bot_frame == 0)
+    return 0;
+  ap_map_export(AP_MAP_FILE ".tmp");
+  ap_stuck_export(AP_STUCK_FILE ".tmp");
+  return rename(AP_MAP_FILE ".tmp", AP_MAP_FILE) == 0 && rename(AP_STUCK_FILE ".tmp", AP_STUCK_FILE) == 0 ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int WasmBotIsEnabled(void) { return g_bot_enabled ? 1 : 0; }
+
+// The bot's one-line status text (what it is waiting for or doing), or an empty string.
+EMSCRIPTEN_KEEPALIVE
+const char *WasmBotGetInfo(void) { return g_bot_info != NULL ? g_bot_info : ""; }

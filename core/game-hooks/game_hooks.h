@@ -996,4 +996,8 @@ bool GameHook_SoundClaimed(int channel, uint8 id);
 // report calls it itself because it never goes through GameHook_Sound.
 void GameHook_TraceSound(int channel, uint8 id, uint8 pan, bool claimed);
 
+// The randomizer bot's per-frame input filter (bot_bridge.c). Returns |inputs| unchanged while the
+// bot is off; on, the bot reads the game state and returns the buttons it presses this frame.
+int BotBridge_FilterInput(int inputs);
+
 #endif // GAME_HOOKS_H

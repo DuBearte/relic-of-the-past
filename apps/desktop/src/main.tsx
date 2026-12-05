@@ -33,6 +33,7 @@ import { useInputProfileMenu } from './shell/useInputProfileMenu';
 import { useLiveSettings } from './settings-controls/lock-causes';
 import type { AppSettings } from './settings.type';
 import './log-bus';
+import { installBotHotkey } from './game/alttp-bot';
 import './hud/hud.css';
 import './theme/hud-layout-editor/hud-layout-editor.css';
 import './theme/data-manager/data-manager.css';
@@ -88,6 +89,8 @@ const App = () => {
     />
   );
 };
+
+installBotHotkey();
 
 createRoot(root).render(
   <StrictMode>

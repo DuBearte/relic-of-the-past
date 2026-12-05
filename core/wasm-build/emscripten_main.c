@@ -144,7 +144,7 @@ static void MainFrameCallback(void) {
   // speed without rendering frames nobody sees.
   int inputs = g_input1_state;
   for (int i = 0; i < steps; i++) {
-    ZeldaRunFrame(inputs);
+    ZeldaRunFrame(BotBridge_FilterInput(inputs));
     g_frames_run++;
   }
 

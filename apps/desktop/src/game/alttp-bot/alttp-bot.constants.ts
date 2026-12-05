@@ -1,0 +1,22 @@
+/* @layer bridge-wasm @kind constants */
+const BOT_ROM_MEMFS_PATH = '/alttp_bot_rom.sfc';
+
+const BOT_PREFERRED_ROM_SHA1 = [
+  'E7E852F0159CE612E3911164878A9B08B3CB9060',
+];
+
+const SMC_HEADER_BYTES = 512;
+const ROM_BANK_BYTES = 0x8000;
+
+const BOT_AUTO_POLL_MS = 500;
+const BOT_AUTO_SETTLE_POLLS = 4;
+
+const BOT_MAP_MEMFS_PATH = '/alttp_bot_map.txt';
+const BOT_MAP_DISK_PATH = 'bot/alttp-bot-map.txt';
+const BOT_STUCK_MEMFS_PATH = '/alttp_bot_stuck.txt';
+const BOT_STUCK_DISK_PATH = 'bot/alttp-bot-stuck-report.txt';
+const BOT_MAP_END_MARK = '# end\n';
+const BOT_MAP_SAVE_MS = 300_000;
+const BYTES_PER_MB = 1_048_576;
+
+export { BOT_MAP_MEMFS_PATH, BOT_MAP_DISK_PATH, BOT_STUCK_MEMFS_PATH, BOT_STUCK_DISK_PATH, BOT_MAP_END_MARK, BOT_MAP_SAVE_MS, BYTES_PER_MB, BOT_ROM_MEMFS_PATH, BOT_PREFERRED_ROM_SHA1, SMC_HEADER_BYTES, ROM_BANK_BYTES, BOT_AUTO_POLL_MS, BOT_AUTO_SETTLE_POLLS };

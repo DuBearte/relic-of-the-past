@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 const here = import.meta.dirname;
 const zelda3 = resolve(here, '..', 'zelda3');
 const hooks = resolve(here, '..', 'game-hooks');
+const bot = resolve(here, '..', 'alttp-bot');
 const outputDir = resolve(here, '..', '..', 'apps', 'desktop', 'public', 'wasm');
 
 const z = (...p) => join(zelda3, ...p);
@@ -52,7 +53,13 @@ const hookSrcs = [
   'gba_alttp', 'gba_dungeon_room', 'gba_dungeon_gfx', 'gba_pyramid_entrance', 'gba_save_bank', 'gba_camera_bounds', 'gba_baked_room',
   'gba_teleport_arrival', 'gba_torches', 'gba_dive_tint', 'gba_water_room',
   'ap_received_index', 'ap_room_hash', 'foreign_item', 'foreign_icon', 'foreign_icon_bank', 'death_link',
+  'bot_bridge',
 ].map((f) => h(`${f}.c`));
+
+// The randomizer bot (core/alttp-bot), driven through game-hooks/bot_bridge.c.
+const botSrcs = [
+  'alttp', 'ap_item', 'ap_map', 'ap_plan', 'ap_req', 'ap_snes', 'ap_stuck', 'lb', 'pm', 'pq',
+].map((f) => join(bot, `${f}.c`));
 
 const emMain = [
   'emscripten_main.c', 'emscripten_sdl.c', 'emscripten_api.c', 'emscripten_io.c',
@@ -64,9 +71,11 @@ const cflags = [
   '-O2', '-g2',
   '-I', zelda3,
   '-I', hooks,
+  '-I', bot,
   '-DSYSTEM_VOLUME_MIXER_AVAILABLE=0',
   '-Wno-unused-function',
   '-Wno-unused-variable',
+  '-D_DEFAULT_SOURCE',
 ];
 
 const emflags = [
@@ -91,6 +100,7 @@ const run = () => {
     ...gameSrcs,
     ...snesSrcs,
     ...hookSrcs,
+    ...botSrcs,
     '-o', join(outputDir, 'zelda3.js'),
     ...emflags,
   ];
