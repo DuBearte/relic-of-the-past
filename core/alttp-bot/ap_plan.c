@@ -1475,6 +1475,7 @@ struct goto_search {
     uint8_t type;
     int near;                 // with a transition: the map coordinate along its edge to be closest to (-1 = any)
     struct ap_node * found;
+    bool found_reachable;
 };
 
 static int
@@ -1486,8 +1487,10 @@ along_edge(const struct ap_node * node) {
 // A transition that leads somewhere unknown beats one that is mapped; then, given |near|, the
 // closest along its edge.
 static bool
-goto_better(const struct goto_search * q, const struct ap_node * node) {
+goto_better(const struct goto_search * q, const struct ap_node * node, bool reachable) {
     if (q->found == NULL) return true;
+    // A node Link can walk to beats one he cannot (the same exit on a floor he is not on).
+    if (q->found_reachable != reachable) return reachable;
     bool found_open = q->found->adjacent_node == NULL, node_open = node->adjacent_node == NULL;
     if (found_open != node_open) return node_open;
     if (q->near < 0) return false;
@@ -1518,7 +1521,11 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         } else if (node->game_index != q->index || node->type != q->type) {
             continue;
         }
-        if (goto_better(q, node)) q->found = node;
+        bool reachable = ap_pathfind_node(node, false, INT_MAX / 2) >= 0;
+        if (goto_better(q, node, reachable)) {
+            q->found = node;
+            q->found_reachable = reachable;
+        }
     }
 }
 
