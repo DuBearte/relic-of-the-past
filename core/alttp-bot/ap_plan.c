@@ -1545,7 +1545,9 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
         LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
         return -1;
     }
-    enum ap_goal_type type = q.found->type == NODE_CHEST ? GOAL_CHEST : GOAL_EXPLORE;
+    enum ap_goal_type type = GOAL_EXPLORE;
+    if (q.found->type == NODE_CHEST) type = GOAL_CHEST;
+    else if (q.found->type == NODE_SPRITE) type = GOAL_NPC;
     struct ap_goal * goal = NULL;
     for (struct ap_goal * g = ap_goal_list->next; g != ap_goal_list; g = g->next) {
         if (g->node == q.found) goal = g;

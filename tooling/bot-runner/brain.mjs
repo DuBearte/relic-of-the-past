@@ -2,10 +2,9 @@
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { crossingOf } from './brain-crossings.mjs';
+import { UNROUTED_COST, affordable, gameRoomOf, goToTarget, targetChecks } from './brain-targets.mjs';
 import { loadRandomizer, sphereIndex, sweepSpheres } from './placement-spheres.mjs';
 
-const NODE_CHEST = 2;
-const GAME_ROOM_OW = 0x8000;
 const TRACKER_QUERIES = 1024;
 const INDOORS = 0x10000;
 const GIVE_UP_AFTER_CHUNKS = 15;
@@ -36,7 +35,6 @@ const loadBrain = async (root) => {
 
 const whereRef = (where) => ((where & INDOORS) !== 0 ? `room:${where & 0xffff}` : `ow:${where & 0xff}`);
 
-const chestChecks = (data) => data.find('check', (c) => c.gameId?.roomId !== undefined && c.gameId?.chestIndex !== undefined && c.screenId !== undefined);
 
 const routeTo = (route, from, check, items) => {
   try {
@@ -47,16 +45,17 @@ const routeTo = (route, from, check, items) => {
   }
 };
 
-const gameRoomOf = (screen) => {
-  if (screen?.gameId?.roomIndex !== undefined) return screen.gameId.roomIndex;
-  if (screen?.gameId?.overworldIndex !== undefined) return GAME_ROOM_OW | screen.gameId.overworldIndex;
-  return undefined;
+const RUPEES = 0xf362;
+
+const rupeesOf = (mod, call) => {
+  const wram = call('WasmProbeWramPtr');
+  return wram === 0 ? 0 : mod.HEAPU8[wram + RUPEES] | (mod.HEAPU8[wram + RUPEES + 1] << 8);
 };
 
 const readState = (brain, mod, call) => {
   const inv = brain.inventory.inventoryToItemSet(brain.inventory.parseInventoryBuffer(mod.HEAPU8, call('WasmGetInventoryState')));
   const done = brain.flags.readCompletedChecks(mod, inv) ?? new Set();
-  return { items: [...inv], done, from: whereRef(call('WasmBotWhere')) };
+  return { items: [...inv], done, from: whereRef(call('WasmBotWhere')), rupees: rupeesOf(mod, call) };
 };
 
 const DARK_ROOMS_NEED_LIGHT = true;
@@ -68,19 +67,16 @@ const availableChecks = ({ logic }, state) => {
   return new Map([...open].map((key) => [logic.model.checkIdOfLocation(key) ?? key, logic.sphereOf.get(key) ?? Infinity]));
 };
 
-const UNROUTED_COST = 1000;
 
 const candidates = (brain, state, skipped) => {
   const open = availableChecks(brain, state);
-  return chestChecks(brain.data)
-    .filter((c) => open.has(c.id) && !state.done.has(c.id) && !skipped(c.id))
+  return targetChecks(brain.data)
+    .filter((c) => open.has(c.id) && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state))
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state.from, c, state.items) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
 };
 
-// An entrance connection's game id, or its target screen's entrance when the connection has none
-// (most overworld entrances in the dataset carry the id on the screen only).
 const gameIdOf = (brain, step) => {
   const connection = brain.data.get('connection', step.connectionId);
   const gameId = connection?.gameId;
@@ -119,16 +115,6 @@ const createBackoff = () => {
   };
 };
 
-const goToChest = (call, log, options) => {
-  for (const { check, cost } of options) {
-    const { roomId, chestIndex } = check.gameId;
-    if (call('WasmBotGoTo', roomId, chestIndex, NODE_CHEST) !== 1) continue;
-    const away = cost === UNROUTED_COST ? 'on the bot\'s map, no dataset route' : `${cost} screens away`;
-    log(`[brain] going to ${check.name} (room ${roomId.toString(16)} chest ${chestIndex}), ${away}`);
-    return check;
-  }
-  return null;
-};
 
 const steer = ({ brain, call, log, blocked }, options) => {
   for (const { check, answer } of options) {
@@ -152,14 +138,12 @@ const createChooser = (brain, mod, call, log) => {
   const pick = () => {
     const state = readState(brain, mod, call);
     options = candidates(brain, state, backoff.skipped);
-    current = goToChest(call, log, options) ?? steer({ brain, call, log, blocked }, options);
+    current = goToTarget(brain, call, log, options) ?? steer({ brain, call, log, blocked }, options);
     chunks = 0;
     if (current) idleSaid = false;
     else if (!idleSaid) log(`[brain] nothing to go for from ${state.from} (${options.length} unopened chests); the bot explores on its own`);
     if (!current) idleSaid = true;
   };
-  // The bot's map has the chest but no path to it yet (seen through a wall, or the way in is a door
-  // it has never used): walk the dataset route toward it instead of giving up.
   const steerUnplanned = () => {
     const option = options.find((o) => o.check.id === current.id);
     const steers = steeredFor.get(current.id) ?? 0;
