@@ -311,6 +311,39 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
     return rc;
 }
 
+// The game's own test for a clear room (Sprite_CheckIfRoomIsClear) skips sprites with bit 0x40 of
+// their flags (0x0F60, kept in ap_ram.sprite_hitbox_idx): anti-fairies, for one.
+static bool
+ap_sprite_counts_for_clear(size_t i)
+{
+    return ap_sprites[i].active && !(ap_ram.sprite_hitbox_idx[i] & 0x40);
+}
+
+static bool
+ap_room_has_clear_enemies(const struct ap_screen * screen)
+{
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprite_counts_for_clear(i) && (ap_sprites[i].attrs & SPRITE_ATTR_ENMY) &&
+                XYIN(ap_sprites[i].tl, screen->tl, screen->br))
+            return true;
+    }
+    return false;
+}
+
+// An anti-fairy circle (sprite 0x82) spins round this node, about 10 px out from its middle.
+static bool
+ap_node_ringed(const struct ap_node * node)
+{
+    const int m = 16;
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprites[i].type != 0x82 || !ap_sprites[i].active) continue;
+        if (ap_sprites[i].br.x + m >= node->tl.x && ap_sprites[i].tl.x <= node->br.x + m &&
+            ap_sprites[i].br.y + m >= node->tl.y && ap_sprites[i].tl.y <= node->br.y + m)
+            return true;
+    }
+    return false;
+}
+
 // return -1 for failure, 0 for success, 1 for in-progress
 static int
 ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
@@ -459,6 +492,16 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
     case TASK_GOTO_POINT:
         switch (task->state) {
         case 0:
+            if (ap_node_ringed(task->node) && ap_room_has_clear_enemies(screen)) {
+                // An anti-fairy circle spins round the node (a pot in the Eastern Palace, #65):
+                // it can't be walked through or fought, and breaks up once the room's other
+                // enemies are dead. Clear the room first, then come back here.
+                LOGB("%s is ringed by anti-fairies; clearing the room first", task->node->name);
+                struct ap_task * new_task = ap_task_prepend();
+                new_task->type = TASK_SCRIPT_KILLALL;
+                snprintf(new_task->name, sizeof new_task->name, "killall (anti-fairy ring)");
+                return RC_INPR;
+            }
             rc = ap_pathfind_node(task->node, true, 0);
             if (rc < 0) {
                 LOG("ap_pathfind_node failed");
@@ -827,6 +870,8 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 if (task->type == TASK_SCRIPT_KILLDROPS && ap_sprites[i].drop == 0)
                     continue;
+                if (task->type == TASK_SCRIPT_KILLALL && !ap_sprite_counts_for_clear(i))
+                    continue; // e.g. anti-fairies: the sword can't kill them, and the room is clear without
                 target = i;
                 LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
                 break;
