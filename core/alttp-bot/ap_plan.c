@@ -21,6 +21,8 @@
 #define GOAL_SCORE_UNSATISFIABLE    (INT_MAX-1)
 #define GOAL_SCORE_GT_LIMIT         (INT_MAX)
 #define GOAL_SCORE_COMPLETE         (-2)
+#define AP_BOMB_STEP_BACK_FRAMES 20
+#define AP_BOMB_FUSE_FRAMES 300
 static int ap_goal_score(struct ap_goal * goal, int max_cost);
 
 const char * const ap_goal_type_names[] = {
@@ -582,7 +584,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 task->timeout = 8;
                 task->state = 3;
             } else {
-                if (task->node->tile_attr == 0x55 && *ap_ram.push_timer != 0x20) {
+                // A rock in a doorway, or the bush over a hole: lift it while walking into it.
+                bool liftable = task->node->tile_attr == 0x55 || (ap_tile_attrs[task->node->tile_attr] & TILE_ATTR_LFT0);
+                if (liftable && *ap_ram.push_timer != 0x20) {
                     JOYPAD_SET(A);
                     if (task->state == 1) {
                         task->timeout += 500;
@@ -652,6 +656,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         }
         break;
     case TASK_BOMB:;
+        static uint64_t bomb_placed_at;
         bool active_bomb = false;
         for (size_t i = 0; i < N_ANCILLIA; i++) {
             if (ap_ancillia[i].type == 0x07) {
@@ -683,10 +688,17 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             JOYPAD_CLEAR(Y);
             if (active_bomb) {
                 task->state++;
+                task->timeout = AP_BOMB_FUSE_FRAMES;  // the fuse and blast run about 200 frames from here
+                bomb_placed_at = ap_frame;
             }
             break;
         case 3:
-            // TODO: Dodge the bomb
+            // Step back from the bomb: standing by it when it goes off costs a heart.
+            if (active_bomb && ap_frame - bomb_placed_at < AP_BOMB_STEP_BACK_FRAMES
+                    && task->node != NULL && task->node->adjacent_direction) {
+                static const uint8_t away[] = { 0, 2, 1, 4, 3 };
+                ap_joypad_setdir(joypad, away[task->node->adjacent_direction]);
+            }
             if (!active_bomb) {
                 ap_update_map_screen(true);  // the blast may have opened a wall: re-read the room
                 return RC_DONE;
@@ -1124,6 +1136,8 @@ retry_new_goal:;
             ap_goal_complete(ap_forced_goal);
         } else if (forced != GOAL_SCORE_UNSATISFIABLE && forced != GOAL_SCORE_GT_LIMIT) {
             min_goal = ap_forced_goal;
+        } else {
+            LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
         }
     }
     ap_active_goal = min_goal;
@@ -1487,6 +1501,8 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         if (!goto_room_matches(screen, node, q->room)) continue;
         if (q->type == AP_GOTO_ENTRANCE) {
             if (node->game_entrance != q->index + 1) continue;
+        } else if (q->type == AP_GOTO_HOLE) {
+            if (node->game_hole != q->index + 1) continue;
         } else if (node->game_index != q->index || node->type != q->type) {
             continue;
         }

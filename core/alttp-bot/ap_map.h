@@ -67,6 +67,10 @@ DIR_LIST
 #define AP_GAME_INDEX_NONE 0xFF
 // ap_plan_goto's node type for "the overworld entrance with this id" (index = entrance id).
 #define AP_GOTO_ENTRANCE 0x80
+// ap_plan_goto's node type for "the overworld hole with this index" (the game's fall-hole table).
+#define AP_GOTO_HOLE 0x81
+#define AP_OW_HOLE_COUNT 19
+#define AP_OW_HOLE_ROW_OFFSET 8
 
 struct ap_screen;
 struct ap_node {
@@ -95,6 +99,8 @@ struct ap_node {
     uint8_t game_index;
     // For an overworld entrance door: the game's entrance id + 1 (0 = not an entrance).
     uint8_t game_entrance;
+    // For an overworld hole: its index in the game's fall-hole table + 1 (0 = not a hole).
+    uint8_t game_hole;
 
     enum ap_node_type {
 #define X(type) CONCAT(NODE_, type),

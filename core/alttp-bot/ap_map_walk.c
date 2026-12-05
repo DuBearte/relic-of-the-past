@@ -359,9 +359,9 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         }
         *equip_out = INVENTORY_HAMMER;
     } else {
-        JOYPAD_CLEAR(A);
-        JOYPAD_CLEAR(B);
-        JOYPAD_CLEAR(Y);
+        // Leave the buttons the current script step presses (joypad_mask): clearing them here
+        // dropped every scripted A, so a script could never open a chest (#5).
+        *joypad &= (uint16_t) ~((SNES_MASK(A) | SNES_MASK(B) | SNES_MASK(Y)) & ~joypad_mask);
     }
 
 
@@ -517,6 +517,9 @@ array_reverse_test() {
     assert_bp(strcmp(buf, "654 789 abc def 123 ") == 0);
 }
 
+#define AP_SCRIPT_PRESS_UP_FRAMES 12
+#define AP_SCRIPT_A_TAPS 4
+
 int
 ap_set_script(const struct ap_script * script) {
     LOG("Setting script: %s", script->name);
@@ -545,9 +548,12 @@ ap_set_script(const struct ap_script * script) {
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad = 0, .joypad_mask = 0 };
             break;
         case 'A':
-            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(A), .joypad = 0, };
-            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(A), .joypad = SNES_MASK(A), };
-            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(A), .joypad = 0, };
+            // Press A on the frame Up is let go, as TASK_OPEN_CHEST does: a frame between the two and
+            // the chest no longer counts as touched. Then a few more taps.
+            for (int f = 0; f < AP_SCRIPT_A_TAPS; f++) {
+                ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(A), .joypad = SNES_MASK(A), };
+                ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(A), .joypad = 0, };
+            }
             break;
         case 'B':
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(B), .joypad = 0, };
@@ -560,9 +566,13 @@ ap_set_script(const struct ap_script * script) {
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = SNES_MASK(Y), .joypad = 0, };
             break;
         case 'U':
+            // Hold up long enough to turn and press against what is above (a chest opens only
+            // once Link touches it, as in TASK_OPEN_CHEST); one frame only turns him. No release
+            // frame after it: the next step lets go.
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = 0, };
-            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = SNES_MASK(UP), };
-            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = 0, };
+            for (int f = 0; f < AP_SCRIPT_PRESS_UP_FRAMES; f++) {
+                ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = SNES_MASK(UP), };
+            }
             break;
         case 'D':
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = SNES_MASK(DOWN), };
