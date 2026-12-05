@@ -302,6 +302,24 @@ const char *WasmBotCheatReport(void) {
   return report;
 }
 
+// The headless runner (tooling/bot-runner): run |frames| game frames on the bot's input alone, with
+// nothing drawn and no wall-clock pacing. Returns the frames run.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotRunFrames(int frames) {
+  for (int i = 0; i < frames; i++)
+    ZeldaRunFrame(BotBridge_FilterInput(0));
+  return frames;
+}
+
+// Seed the bot's own random choices (its retry directions), so a run repeats exactly. The game's
+// randomness lives in WRAM and already repeats from the same start.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSeed(unsigned seed) { srand(seed); }
+
+// Frames the bot has ticked this run.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotFrame(void) { return (int)g_bot_frame; }
+
 EMSCRIPTEN_KEEPALIVE
 int WasmBotIsEnabled(void) { return g_bot_enabled ? 1 : 0; }
 
