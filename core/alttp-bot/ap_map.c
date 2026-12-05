@@ -1451,8 +1451,19 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 struct xy hb_br= XYOP2(ap_sprites[i].hitbox_br, -, screen->tl);
                 hb_tl = XYOP1(hb_tl, / 8);
                 hb_br = XYOP1(hb_br, / 8);
+                // Walking to an NPC that is a barrier (to talk to it): its own body can't be
+                // reached, so go to the spot just below it instead (the talk task presses up + A).
+                if ((ap_sprites[i].attrs & SPRITE_ATTR_TALK) &&
+                    hb_tl.x <= dst_br.x && dst_tl.x <= hb_br.x &&
+                    hb_tl.y <= dst_br.y && dst_tl.y <= hb_br.y) {
+                    dst_tl = XY(hb_tl.x - 1, hb_br.y + 2);
+                    dst_br = XY(hb_br.x, hb_br.y + 2);
+                }
                 hb_tl = XYOP1(hb_tl, -1);
                 hb_br = XYOP1(hb_br, +1);
+                // Link already standing in that margin (pressed against the sprite, e.g. after
+                // talking to it) must be able to step out of it, so there it only costs extra.
+                const uint32_t block_cost = XYIN(src, hb_tl, hb_br) ? 5000 : (1 << 20);
                 /*
                 if (i == 11) {
                     LOG(TERM_BOLD("11:") " " PRIXYV, PRIXYVF(center));
@@ -1464,7 +1475,7 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                         if (!XYUNDER(ds, grid)) {
                             continue;
                         }
-                        state[ds.y][ds.x].cost += (1 << 20);
+                        state[ds.y][ds.x].cost += block_cost;
                     }
                 }
             }

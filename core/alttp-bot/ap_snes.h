@@ -752,8 +752,9 @@ static const struct ap_sprite_subtype ap_sprite_subtypes[] = {
     // Guy next to Zelda
     { .type = 0x73, .subtype = 0x0200, .attrs = SPRITE_ATTR_BLKS },
 
-    // Mini Moldorm Cave Guy
-    { .type = 0xBB, .subtype = 0x0200, .only_dungeon_room = 0x123, .attrs = SPRITE_ATTR_NODE | SPRITE_ATTR_TALK },
+    // Mini Moldorm Cave Guy. He stands between the chests as a barrier (Sprite_BehaveAsBarrier, which
+    // tests the small hitbox 0, so his body square rather than his larger talk hitbox).
+    { .type = 0xBB, .subtype = 0x0200, .only_dungeon_room = 0x123, .attrs = SPRITE_ATTR_NODE | SPRITE_ATTR_TALK | SPRITE_ATTR_BLKS },
 };
 
 #define DOOR_ATTR_LIST \
