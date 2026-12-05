@@ -453,9 +453,13 @@ int WasmBotGoToNear(int room, int index, int node_type, int near) {
 EMSCRIPTEN_KEEPALIVE
 void WasmBotGoToCancel(void) { ap_plan_goto_cancel(); }
 
-// 1 while the node asked for with WasmBotGoTo is still being worked on.
+// 1 while the node asked for with WasmBotGoTo is being worked on, 2 while it is still asked for but
+// the bot can't plan a way there now (it explores instead), 0 once reached or given up.
 EMSCRIPTEN_KEEPALIVE
-int WasmBotGoToActive(void) { return ap_plan_goto_active() ? 1 : 0; }
+int WasmBotGoToActive(void) {
+  if (ap_plan_goto_working()) return 1;
+  return ap_plan_goto_active() ? 2 : 0;
+}
 
 // Where Link is, for a host planner: 0x10000 | underworld room indoors, else the overworld area.
 EMSCRIPTEN_KEEPALIVE

@@ -175,6 +175,21 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node)
         if (node->tile_attr == 0x55) {
             ap_req_require(&goal->req, 0, REQUIREMENT_GLOVES_1);
         }
+        // Doors the bot would otherwise walk into without what they need. Kept while exploring is the
+        // bot's own fallback (roadmap item 9: to go once explore goals take requirements from the
+        // dataset's connections instead).
+        if (strcmp(node->name, "door 0x24") == 0) {
+            // Castle door to Agahnim
+            ap_req_require(&goal->req, 0, REQUIREMENT_MASTER_SWORD);
+        }
+        if (strcmp(node->name, "door 0x09") == 0) {
+            // Desert Palace
+            ap_req_require(&goal->req, 0, REQUIREMENT_BOOK);
+        }
+        if (strcmp(node->name, "door 0x63") == 0) {
+            // Big-bomb Fairy
+            ap_req_require(&goal->req, 0, REQUIREMENT_FIVESIX_CRYSTALS);
+        }
     }
     ap_goal_count[goal->type]++;
     return goal;
@@ -1514,6 +1529,13 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
 bool
 ap_plan_goto_active(void) {
     return ap_forced_goal != NULL;
+}
+
+// Whether the bot is working on the node asked for (it is the active goal) rather than passing it
+// over because it can't plan a way there now.
+bool
+ap_plan_goto_working(void) {
+    return ap_forced_goal != NULL && ap_active_goal == ap_forced_goal;
 }
 
 // Stop working on the node asked for with ap_plan_goto (the host gave up on it).

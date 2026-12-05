@@ -10,6 +10,7 @@ const DIR = { U: 1, D: 2, L: 3, R: 4 };
 const TRACKER_QUERIES = 1024;
 const INDOORS = 0x10000;
 const GIVE_UP_AFTER_CHUNKS = 15;
+const UNPLANNED_CHUNK_WEIGHT = 5;
 const RETRY_AFTER_CHUNKS = 40;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
@@ -173,8 +174,10 @@ const createChooser = (brain, mod, call, log) => {
     if (!current) idleSaid = true;
   };
   const settle = () => {
-    if (call('WasmBotGoToActive') === 1) {
-      if (++chunks < GIVE_UP_AFTER_CHUNKS) return false;
+    const status = call('WasmBotGoToActive');
+    if (status !== 0) {
+      chunks += status === 1 ? 1 : UNPLANNED_CHUNK_WEIGHT;
+      if (chunks < GIVE_UP_AFTER_CHUNKS) return false;
       log(`[brain] giving up on ${current.name}`);
       call('WasmBotGoToCancel');
       if (current.steering) blocked.add(current.steering);

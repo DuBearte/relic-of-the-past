@@ -73,6 +73,8 @@ extern bool ap_plan_host_picks_checks;
 void ap_plan_goto_cancel(void);
 // in ap_plan.c: true while the node asked for with ap_plan_goto is not yet reached or given up
 bool ap_plan_goto_active(void);
+// in ap_plan.c: true while that node is the goal the bot is working on (not passed over)
+bool ap_plan_goto_working(void);
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included
 void ap_plan_resume(void);
 
