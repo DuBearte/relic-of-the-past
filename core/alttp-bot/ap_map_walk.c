@@ -345,7 +345,7 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         *joypad |= target.joypad;
         joypad_mask |= target.joypad_mask;
 
-        if (XYL1DIST(link, target.tl) <= 1) {
+        if (target.exact ? XYEQ(link, target.tl) : XYL1DIST(link, target.tl) <= 1) {
             ap_target_count--;
             ap_target_subtimeout = 32;
             continue;
@@ -663,6 +663,15 @@ ap_set_script(const struct ap_script * script) {
         case 'D':
             ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = SNES_MASK(DOWN), };
             break;
+        case 'n': case 's': case 'w': case 'e': {
+            // Push a block one step: line up on this exact pixel, then hold only that direction
+            // until Link has followed the block 16 px.
+            uint8_t dir = *s == 'n' ? DIR_U : *s == 's' ? DIR_D : *s == 'w' ? DIR_L : DIR_R;
+            ap_targets[i++] = (struct ap_target) { .tl = xy, .exact = true };
+            xy = XYOP2(xy, +, XYOP1(dir_dxy[dir], * 16));
+            ap_targets[i++] = (struct ap_target) { .tl = xy, .joypad_mask = dir_mask, .joypad = dir_joypad[dir], };
+            break;
+        }
         default:
             LOG("Unhandled character in sequence: '%c'", *s);
             assert_bp(false);

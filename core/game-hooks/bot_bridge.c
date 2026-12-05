@@ -286,7 +286,28 @@ static int BotPrebuildRoom(uint16_t room) {
   return 0;
 }
 
+// The current room's pushable blocks: the misc objects Dungeon_LoadRoom drew from movable_block_datas
+// (DrawObjects_PushableBlock). A block whose replacement state is not 0 has been pushed.
+#define BOT_MOVABLE_BLOCK_TABLE_END 0x18c
+static int BotPushBlocks(struct ap_push_block *out, int max) {
+  int n = 0;
+  for (int k = 0; k < (dung_index_of_torches_start >> 1) && n < max; k++) {
+    uint16 slot = dung_object_pos_in_objdata[k];
+    if (slot >= BOT_MOVABLE_BLOCK_TABLE_END || (slot & 3) != 0 || movable_block_datas[slot >> 2].room != dungeon_room_index)
+      continue;
+    uint16 pos = dung_object_tilemap_pos[k];
+    uint16 tile = (pos & 0x1fff) >> 1;
+    out[n].x = (uint16)((tile & 63) * 8);
+    out[n].y = (uint16)((tile >> 6) * 8);
+    out[n].lower = (pos & 0x2000) != 0;
+    out[n].pushed = dung_replacement_tile_state[k] != 0;
+    n++;
+  }
+  return n;
+}
+
 static struct ap_snes9x g_bot_emu = {
+  .push_blocks = BotPushBlocks,
   .game_totals = BotGameTotals,
   .prebuild_room = BotPrebuildRoom,
   .base = BotBase,
