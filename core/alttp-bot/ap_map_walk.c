@@ -53,15 +53,15 @@ ap_enemy_near(struct xy link, int px)
 }
 
 #define AP_DEFEND 1 // 0 turns the fight reflex off (for comparisons)
-#define AP_DEFEND_PX 20 // an enemy this close to Link's box gets faced and struck
+#define AP_DEFEND_PX 28 // an enemy this close to Link's box gets faced and struck
 
 #define AP_DEFEND_GIVE_UP_FRAMES 120  // no damage to it in this long: it can't be hurt (yet)
 #define AP_DEFEND_IGNORE_FRAMES 600   // then leave that slot alone this long
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
 
-// The closest sword-vulnerable enemy within AP_DEFEND_PX, or -1. Bow-only enemies, the goal's own
-// sprite and harmless sprites are left alone.
+// The closest sword-vulnerable enemy within AP_DEFEND_PX, or -1. Bow-only enemies and harmless
+// sprites are left alone.
 static int
 ap_enemy_to_strike(struct xy link)
 {
@@ -71,7 +71,7 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
-        if (ap_sprite_is_destination(i, ap_target_dst_tl, ap_target_dst_br)) continue;
+        // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
         if (dist < best_dist) {
@@ -87,6 +87,7 @@ ap_enemy_to_strike(struct xy link)
 // AP_ENGAGE_PX (a sword hit knocks it back out of reach), then let the walk resume.
 #define AP_ENGAGE_PX 48
 #define AP_HOLD_PX 32    // along the facing axis: closer than this, hold and let it come
+#define AP_AXIS_SLACK_PX 8 // see ap_defend
 #define AP_SWING_PX 36   // along the facing axis: start the swing (the blade takes a few frames)
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
 
@@ -134,7 +135,10 @@ ap_defend(uint16_t * joypad, struct xy link)
     struct ap_sprite * e = &ap_sprites[engaged];
     int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
     int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
-    bool horizontal = abs(dx) > abs(dy);
+    // Keep the axis Link already faces unless the other one is clearly longer: turning back and
+    // forth on a diagonal approach leaves him facing neither way when it arrives.
+    bool facing_horizontal = *ap_ram.link_direction >= 4;
+    bool horizontal = facing_horizontal ? abs(dx) + AP_AXIS_SLACK_PX >= abs(dy) : abs(dx) > abs(dy) + AP_AXIS_SLACK_PX;
     int along = horizontal ? dx : dy;
     int across = horizontal ? dy : dx;
     uint8_t toward = horizontal ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
