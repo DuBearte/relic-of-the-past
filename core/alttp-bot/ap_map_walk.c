@@ -461,6 +461,12 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
+    // At half health or less a heart close by comes before the fight.
+    if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0
+            && *ap_ram.health_current * 2 <= *ap_ram.health_capacity && ap_grab_pickup(joypad, link)) {
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
     if (AP_DEFEND && !on_stairs && !*ap_ram.carrying_bit7 && (joypad_mask & SNES_MASK(B)) == 0 && ap_defend(joypad, link)) {
         // A fight is not being stuck, and does not use up the walk's time.
         stationary_link_count = 0;
