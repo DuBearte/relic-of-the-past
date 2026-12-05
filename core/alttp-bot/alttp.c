@@ -126,6 +126,11 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
             return;
         }
         break;
+    case 0x12:
+        // Game over: tap A on a fresh press. Before the menu the presses do nothing; on the menu
+        // the cursor starts on Save and Continue, so Link carries on from his respawn point.
+        if (frame & 1) JOYPAD_SET(A);
+        return;
     default:
         return;
     }
