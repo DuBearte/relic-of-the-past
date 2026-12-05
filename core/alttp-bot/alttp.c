@@ -71,6 +71,10 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
         ap_print_map_screen(NULL);
     }
     if (JOYPAD_TEST(X)) return;
+    // The bot only plays once a save file is running. On the intro, file select, copy/erase and
+    // name entry screens (modules 0x00-0x04) and the attract demo (0x14) the player's own input
+    // goes through, so a new save file can be named and started instead of the game looking frozen.
+    if (*ap_ram.module_index <= 0x04 || *ap_ram.module_index == 0x14) return;
     /*
     if (JOYPAD_EVENT(START)) {
         JOYPAD_CLEAR(START);
