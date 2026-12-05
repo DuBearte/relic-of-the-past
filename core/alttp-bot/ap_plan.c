@@ -311,6 +311,10 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
     return rc;
 }
 
+// The killall the bot adds before walking into an anti-fairy ring; only it skips the sprites the
+// game ignores for a clear (a room script's killall keeps its old targets).
+#define AP_RING_KILLALL "killall (anti-fairy ring)"
+
 // The game's own test for a clear room (Sprite_CheckIfRoomIsClear) skips sprites with bit 0x40 of
 // their flags (0x0F60, kept in ap_ram.sprite_hitbox_idx): anti-fairies, for one.
 static bool
@@ -499,7 +503,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 LOGB("%s is ringed by anti-fairies; clearing the room first", task->node->name);
                 struct ap_task * new_task = ap_task_prepend();
                 new_task->type = TASK_SCRIPT_KILLALL;
-                snprintf(new_task->name, sizeof new_task->name, "killall (anti-fairy ring)");
+                snprintf(new_task->name, sizeof new_task->name, "%s", AP_RING_KILLALL);
                 return RC_INPR;
             }
             rc = ap_pathfind_node(task->node, true, 0);
@@ -870,7 +874,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 if (task->type == TASK_SCRIPT_KILLDROPS && ap_sprites[i].drop == 0)
                     continue;
-                if (task->type == TASK_SCRIPT_KILLALL && !ap_sprite_counts_for_clear(i))
+                if (task->type == TASK_SCRIPT_KILLALL && strcmp(task->name, AP_RING_KILLALL) == 0 && !ap_sprite_counts_for_clear(i))
                     continue; // e.g. anti-fairies: the sword can't kill them, and the room is clear without
                 target = i;
                 LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
