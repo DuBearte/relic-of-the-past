@@ -53,6 +53,7 @@ extern bool ap_manual_mode;
     X(link_swordstate,      uint8_t,   0x7E003A)   \
     X(link_falling,         uint8_t,   0x7E005B)   \
     X(link_state,           uint8_t,   0x7E005D)   \
+    X(link_spin_charge,     uint8_t,   0x7E0079)   \
     X(link_lower_level,     uint8_t,   0x7E00EE)   \
     X(link_on_switch,       uint16_t,  0x7E0430)   \
     X(overworld_index,      uint16_t,  0x7E008A)   \
@@ -78,6 +79,8 @@ extern bool ap_manual_mode;
     X(sprite_y_hi,          uint8_t,   0x7E0D20)   \
     X(sprite_x_hi,          uint8_t,   0x7E0D30)   \
     X(sprite_spawned,       uint8_t,   0x7E0D80)   \
+    X(sprite_ai_state,      uint8_t,   0x7E0D80)   \
+    X(sprite_c,             uint8_t,   0x7E0DB0)   \
     X(sprite_state,         uint8_t,   0x7E0DD0)   \
     X(ancilla_type,         uint8_t,   0x7E0C4A)   \
     X(sprite_type,          uint8_t,   0x7E0E20)   \
@@ -454,6 +457,7 @@ extern struct ap_sprite {
     uint8_t interaction;
     int8_t hp;
     uint8_t drop;
+    uint8_t ai_state;
 
     bool active;
 
@@ -544,7 +548,7 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0x3E] = SPRITE_ATTR_ENMY, // Rock Rupee Crabs
     [0x3F] = SPRITE_ATTR_ENMY, // Tutorial Soldiers from beginning of game
     
-    [0x40] = SPRITE_ATTR_ENMY /*| SPRITE_ATTR_BLKF */, // Hyrule Castle Barrier to Agahnims Tower
+    [0x40] = SPRITE_ATTR_ENMY | SPRITE_ATTR_NVUL /*| SPRITE_ATTR_BLKF */, // Hyrule Castle Barrier to Agahnims Tower
     [0x41] = SPRITE_ATTR_ENMY, // Soldier
     [0x42] = SPRITE_ATTR_ENMY, // Blue Soldier
     [0x43] = SPRITE_ATTR_ENMY, // Red Spear Soldier
