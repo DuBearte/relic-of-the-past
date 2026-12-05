@@ -250,8 +250,25 @@ static int BotGameTotals(struct ap_game_totals *out) {
   return 0;
 }
 
+// Map a room before Link enters it (roadmap item 6): build it into WRAM with the same loader the
+// navigation queries use, stand Link in its middle, let the bot map it, then restore every byte of
+// WRAM, so the running game never sees it and runs stay deterministic.
+static uint8 g_bot_prebuild_backup[sizeof(g_ram)];
+static int BotPrebuildRoom(uint16_t room) {
+  if (room >= 0x128 || !player_is_indoors)
+    return -1;
+  memcpy(g_bot_prebuild_backup, g_ram, sizeof(g_ram));
+  NavLoadRoomIntoWram(room);
+  link_x_coord = (uint16)((room & 0xf) * 0x200 + 0x100);
+  link_y_coord = (uint16)((room >> 4) * 0x200 + 0x100);
+  ap_map_prebuild_here();
+  memcpy(g_ram, g_bot_prebuild_backup, sizeof(g_ram));
+  return 0;
+}
+
 static struct ap_snes9x g_bot_emu = {
   .game_totals = BotGameTotals,
+  .prebuild_room = BotPrebuildRoom,
   .base = BotBase,
   .seed_chest_item = BotSeedChestItem,
   .save = BotSave,
@@ -415,6 +432,16 @@ void WasmBotSeed(unsigned seed) { srand(seed); }
 // Frames the bot has ticked this run.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotFrame(void) { return (int)g_bot_frame; }
+
+// Send the bot to the map node with these game ids (ap_plan_goto). 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotGoTo(int room, int index, int node_type) {
+  return g_bot_initialized && ap_plan_goto((uint16_t)room, (uint8_t)index, (uint8_t)node_type) == 0 ? 1 : 0;
+}
+
+// Map rooms next to Link's before he enters them (default on); see BotPrebuildRoom.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSetPrebuild(int on) { ap_map_prebuild_enabled = on != 0; }
 
 // Save a state named stuck-<frame> at the first failure of each goal, at most |max| per run (0, the
 // default, saves none). For the headless runner; each state is a file in BOT_STATE_DIR.

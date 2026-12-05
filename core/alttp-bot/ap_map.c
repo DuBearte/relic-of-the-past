@@ -531,6 +531,7 @@ ap_map_tick() {
 
     struct ap_screen * screen = ap_update_map_screen(false);
     assert_bp(screen->dungeon_room == (uint16_t) -1 || screen->dungeon_room == *ap_ram.dungeon_room);
+    ap_map_prebuild_neighbors();
     if (ap_sprites_changed) {
         ap_map_add_sprite_nodes_to_screen(screen);
         //ap_map_screen_update_distances(screen);

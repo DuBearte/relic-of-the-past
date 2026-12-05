@@ -35,6 +35,8 @@ AP_TASK_TYPE_LIST
 static struct ap_goal _ap_goal_list = {.next = &_ap_goal_list, .prev = &_ap_goal_list};
 struct ap_goal * ap_goal_list = &_ap_goal_list;
 static struct ap_goal * ap_active_goal = NULL;
+// The goal the host asked for (ap_plan_goto): taken ahead of the rest while it can be scored.
+static struct ap_goal * ap_forced_goal = NULL;
 static struct ap_task _ap_task_list = {.next = &_ap_task_list, .prev = &_ap_task_list};
 struct ap_task * ap_task_list = &_ap_task_list;
 static bool ap_new_goals = true;
@@ -980,6 +982,10 @@ ap_goal_complete(struct ap_goal * goal)
 {
     assert(goal != NULL);
     LOG(TERM_BOLD("Completed goal: ") TERM_GREEN(PRIGOAL), PRIGOALF(goal));
+    if (goal == ap_forced_goal) {
+        LOGB("Reached the requested node: " PRIGOAL, PRIGOALF(goal));
+        ap_forced_goal = NULL;
+    }
 
     switch (goal->type) {
     case GOAL_PICKUP:
@@ -1044,6 +1050,14 @@ retry_new_goal:;
         if (score < min_score) {
             min_score = score;
             min_goal = goal;
+        }
+    }
+    if (ap_forced_goal != NULL) {
+        int forced = ap_goal_score(ap_forced_goal, GOAL_SCORE_GT_LIMIT);
+        if (forced == GOAL_SCORE_COMPLETE) {
+            ap_goal_complete(ap_forced_goal);
+        } else if (forced != GOAL_SCORE_UNSATISFIABLE && forced != GOAL_SCORE_GT_LIMIT) {
+            min_goal = ap_forced_goal;
         }
     }
     ap_active_goal = min_goal;
@@ -1296,4 +1310,48 @@ done:;
 void
 ap_plan_init()
 {
+}
+
+struct goto_search {
+    uint16_t room;
+    uint8_t index;
+    uint8_t type;
+    struct ap_node * found;
+};
+
+// Several nodes can share game ids (a room's door and stairs both face up); a transition that does
+// not lead anywhere known yet is preferred, since walking to it finds something new.
+static void
+goto_find(const struct ap_screen * screen, void * ctx) {
+    struct goto_search * q = ctx;
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        if (node->game_room != q->room || node->game_index != q->index || node->type != q->type) continue;
+        if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
+    }
+}
+
+// Go to the node with these game ids (ap_map.h: room or AP_GAME_ROOM_OW | area, slot or direction,
+// node type): a chest is opened, a transition is walked to and through. The host's planner picks
+// checks this way (roadmap item 9). Returns 0, or -1 when the map has no such node.
+int
+ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
+    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type };
+    ap_map_for_each_screen(goto_find, &q);
+    if (q.found == NULL) {
+        LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
+        return -1;
+    }
+    enum ap_goal_type type = q.found->type == NODE_CHEST ? GOAL_CHEST : GOAL_EXPLORE;
+    struct ap_goal * goal = NULL;
+    for (struct ap_goal * g = ap_goal_list->next; g != ap_goal_list; g = g->next) {
+        if (g->node == q.found) goal = g;
+    }
+    if (goal == NULL) goal = ap_goal_add(type, q.found);
+    if (goal == NULL) return -1;
+    ap_forced_goal = goal;
+    ap_active_goal = NULL;
+    ap_new_goals = true;
+    ap_manual_mode = false;
+    LOGB("Going to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
+    return 0;
 }

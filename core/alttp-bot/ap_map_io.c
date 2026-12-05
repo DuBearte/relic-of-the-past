@@ -140,6 +140,9 @@ ap_map_import(const char * filename) {
         for (xy.x = 0; xy.x < 0xC000; xy.x += 0x100) {
             screen = map_screens[XYMAPSCREEN(xy)];
             if (screen == NULL || !XYEQ(screen->tl, xy)) continue;
+            // Game ids are not in the file; they follow from each node's screen and kind.
+            for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next)
+                ap_map_set_game_id(screen, node);
             ap_map_screen_update_distances(screen);
         }
     }
