@@ -5,12 +5,13 @@
 # A run fails with fewer checks, rooms or areas, or more cheats, deaths or stuck goals than its line.
 # Add a run per dungeon as each dungeon item closes; record new lines with --update.
 # name    start         frames  hash        checks  rooms  areas  cheats  deaths  stuck
-opening    save                       12000   0f57335da2  0       4      8      12      0       0
-lw-10k     start:lw-10k               15000   89cfa6e81d  0       4      7      16      0       3
-lw-20k     start:lw-20k               15000   027bd7cc2f  0       8      10     12      0       8
-lw-30k     start:lw-30k               15000   c666d25483  0       3      16     10      0       0
-lw-40k     start:lw-40k               15000   c9af873803  0       2      3      1       0       0
-lw-50k     start:lw-50k               15000   96a8b33ff6  0       8      8      14      0       4
-lw-60k     start:lw-60k               15000   1f120a4546  0       8      8      12      0       2
-sanctuary  checkpoint:sanctuary       15000   a7358f623e  0       9      17     9       0       0
-eastern    checkpoint:eastern-palace  15000   2f0e4d44ef  0       5      15     10      0       2
+opening       save                            12000   0f57335da2  0       4      8      12      0       0
+lw-10k        start:lw-10k                    15000   89cfa6e81d  0       4      7      16      0       3
+lw-20k        start:lw-20k                    15000   027bd7cc2f  0       8      10     12      0       8
+lw-30k        start:lw-30k                    15000   c666d25483  0       3      16     10      0       0
+lw-40k        start:lw-40k                    15000   c9af873803  0       2      3      1       0       0
+lw-50k        start:lw-50k                    15000   96a8b33ff6  0       8      8      14      0       4
+lw-60k        start:lw-60k                    15000   1f120a4546  0       8      8      12      0       2
+sanctuary     checkpoint:sanctuary            15000   a7358f623e  0       9      17     9       0       0
+eastern       checkpoint:eastern-palace       15000   2f0e4d44ef  0       5      15     10      0       2
+eastern-boss  checkpoint:eastern-palace-boss  8000    a24c6229ad  1       4      1      32      0       1
