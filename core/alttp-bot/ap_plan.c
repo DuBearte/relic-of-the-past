@@ -20,6 +20,19 @@
 #define GOAL_SCORE_COMPLETE         (-2)
 static int ap_goal_score(struct ap_goal * goal, int max_cost);
 
+#define TILE_ATTR_LFT_ANY (TILE_ATTR_LFT0 | TILE_ATTR_LFT1 | TILE_ATTR_LFT2)
+
+// A pot (or other liftable tile) node is gone once its tile stops being liftable. Some rooms
+// leave 0x27 where the pot stood, others plain floor (0x00), e.g. room 0x23b8 (#61).
+static bool
+ap_pot_lifted(const struct ap_node * node)
+{
+    uint8_t attr = (uint8_t) ap_map_attr(node->tl);
+    if (attr == 0x27) return true;
+    if (node->type != NODE_ITEM || !(ap_tile_attrs[node->tile_attr] & TILE_ATTR_LFT_ANY)) return false;
+    return !(ap_tile_attrs[attr] & TILE_ATTR_LFT_ANY);
+}
+
 const char * const ap_goal_type_names[] = {
 #define X(type) [CONCAT(GOAL_, type)] = #type,
 AP_GOAL_TYPE_LIST
@@ -538,6 +551,10 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
     case TASK_LIFT_POT:
         switch (task->state) {
         case 0:
+            // Walking to the pot usually lifts it already (ap_follow_targets presses A at it)
+            if (task->node->type == NODE_ITEM && ap_pot_lifted(task->node)) {
+                return RC_DONE;
+            }
             rc = ap_pathfind_node(task->node, true, 0);
             if (rc < 0) {
                 LOG("ap_pathfind_node failed");
@@ -899,7 +916,7 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         if (goal->node->screen != screen) {
             return GOAL_SCORE_UNSATISFIABLE;
         }
-        if (ap_map_attr(goal->node->tl) == 0x27) {
+        if (ap_pot_lifted(goal->node)) {
             return GOAL_SCORE_COMPLETE;
         }
         break;
