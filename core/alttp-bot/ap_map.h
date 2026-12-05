@@ -255,6 +255,9 @@ ap_map_export(const char * filename);
 void
 ap_map_tick(void);
 
+void
+ap_map_update_all_distances(void);
+
 // Call |fn| once for every screen in the map (each underworld room half and overworld area).
 void
 ap_map_for_each_screen(void (*fn)(const struct ap_screen * screen, void * ctx), void * ctx);
