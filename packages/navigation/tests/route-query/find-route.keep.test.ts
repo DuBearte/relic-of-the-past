@@ -6,7 +6,7 @@ const LINKS_HOUSE_AREA = 'ow:0x2c';
 const EASTERN_PALACE_ENTRANCE = 'room:0xc9';
 const VITREOUS = 'room:0x90';
 
-describe('findRoute', () => {
+describe('findRoute', { tags: ['standard'] }, () => {
   it('resolves screens by overworld area, room and name', () => {
     const byArea = resolveScreen(LINKS_HOUSE_AREA);
     expect(byArea).toMatch(/^screen-/);
