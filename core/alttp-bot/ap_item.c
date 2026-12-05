@@ -550,6 +550,85 @@ ap_item_loc_set_enum(struct ap_item_loc * item_loc, int item_type) {
     ap_item_update();
 }
 
+// 0x20 is alttpr's crystal id; recv_item_map leaves it unmapped, the seed reports it as such.
+#define SEED_ID_CRYSTAL 0x20
+
+static int
+ap_item_seed_value_of(int id, int type) {
+    if (id == SEED_ID_CRYSTAL) return AP_SEED_NEEDED;
+    if (type <= 0) return AP_SEED_JUNK;
+    if (ITEM_IS_INVENTORY(type)) {
+        uint8_t have = ap_ram.inventory_base[type];
+        switch (type) {
+        case INVENTORY_SWORD: return have < 4 ? AP_SEED_NEEDED : AP_SEED_NEUTRAL;
+        case INVENTORY_GLOVES: return have < 2 ? AP_SEED_NEEDED : AP_SEED_NEUTRAL;
+        case INVENTORY_SHIELD:
+        case INVENTORY_ARMOR:
+        case INVENTORY_BOTTLE:
+        case INVENTORY_NET:
+            return AP_SEED_NEUTRAL;
+        default:
+            return have == 0 ? AP_SEED_NEEDED : AP_SEED_NEUTRAL;
+        }
+    }
+    switch (type) {
+    case DUNGEON_ITEM_SKEY:
+    case DUNGEON_ITEM_BKEY:
+    case MISC_ITEM_GREEN_PENDANT:
+    case MISC_ITEM_REDBLUE_PENDANT:
+    case MISC_ITEM_CRYSTAL:
+        return AP_SEED_NEEDED;
+    case MISC_ITEM_HEART_PIECE:
+    case MISC_ITEM_HEART_CONTAINER:
+        return AP_SEED_NEUTRAL;
+    default:
+        return AP_SEED_JUNK;
+    }
+}
+
+bool
+ap_item_seed_active(void) {
+    static bool logged_active = false;
+    int palace;
+    bool active = ap_emu != NULL && ap_emu->seed_chest_item != NULL
+        && ap_emu->seed_chest_item(0xFFFF, 0, &palace) >= 0;
+    if (active != logged_active) {
+        logged_active = active;
+        LOGB("Seed placements %s", active ? "known: chests are ranked by their item" : "gone: chests are explored blind");
+    }
+    return active;
+}
+
+// What the chest at |node| holds in the current seed, as AP_SEED_*. The first time a chest's item
+// is seen it is also recorded in the item model, as if the chest had been opened.
+int
+ap_item_seed_value(struct ap_node * node) {
+    if (node == NULL || node->type != NODE_CHEST || node->screen == NULL) return AP_SEED_NEUTRAL;
+    if (node->screen->dungeon_room == (uint16_t) -1 || node->tile_attr < 0x58) return AP_SEED_NEUTRAL;
+    if (ap_emu == NULL || ap_emu->seed_chest_item == NULL) return AP_SEED_NEUTRAL;
+    uint16_t room = node->screen->dungeon_room;
+    uint8_t slot = node->tile_attr - 0x58;
+    int palace = -1;
+    int id = ap_emu->seed_chest_item(room, slot, &palace);
+    if (id < 0 || id >= (int) ARRAYLEN(recv_item_map)) return AP_SEED_NEUTRAL;
+    int type = recv_item_map[id];
+    int value = ap_item_seed_value_of(id, type);
+    if (node->seed_logged != id + 1) {
+        node->seed_logged = (int16_t) (id + 1);
+        LOGB("Seed: %s on %s (room %#x slot %u) holds item %#x (type %d, palace %d): %s",
+            node->name, node->screen->name, room, slot, id, type, palace,
+            value == AP_SEED_NEEDED ? "needed" : value == AP_SEED_JUNK ? "junk" : "neutral");
+        struct ap_item_loc * item_loc = node->item_loc;
+        bool record = type > 0 && value != AP_SEED_JUNK && item_loc != NULL && item_loc->item == NULL;
+        if (record && ITEM_IS_DUNGEON(type)) {
+            // A dungeon item is modeled only inside its own dungeon.
+            record = item_loc->dungeon < _DUNGEON_MAX && (palace < 0 || palace == (int) item_loc->dungeon);
+        }
+        if (record) ap_item_loc_set_enum(item_loc, type);
+    }
+    return value;
+}
+
 void
 ap_item_update() {
     static bool initialized = false;

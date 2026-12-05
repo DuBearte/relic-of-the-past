@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include "../alttp-bot/alttp_public.h"
 #include "src/load_gfx.h"
+#include "dungeon_item_ids.h"
 
 static uint8 *g_bot_rom;
 static uint32 g_bot_rom_size;
@@ -73,8 +74,59 @@ static uint8_t *BotBase(uint32_t addr) {
 static int BotSave(const char *filename) { return -1; }
 static int BotLoad(const char *filename) { return -1; }
 
+// Relic's grant ids, as armed in the chest override table (item_overrides.c), translated into the
+// alttpr receive ids the bot's item model was written for. Native ids (below 0x4C) are the same in
+// both. The virtual families are Relic's own (upgrade_grants.c, progressive_grants.c,
+// prize_grants.c, dungeon_item_ids.h, foreign_item.c); each maps to the alttpr id of the same
+// kind. Only the kind matters to the bot: needed, junk, or a dungeon key.
+#define BOT_SEED_CRYSTAL 0x20
+#define BOT_SEED_NOT_OURS 0x5A
+static int BotSeedAlttprId(int item, int *palace) {
+  *palace = -1;
+  if (item < 0)
+    return -1;
+  if (item < 0x4c)
+    return item;
+  if (item >= DUNGEON_ITEM_VIRT_FIRST && item <= DUNGEON_ITEM_VIRT_LAST) {
+    int kind = DungeonItemKindOfId((uint8)item), pal = DungeonItemPalaceOfId((uint8)item);
+    if (kind < 0 || kind >= DUNGEON_ITEM_KIND_COUNT || pal >= DUNGEON_ITEM_PALACE_COUNT)
+      return -1;
+    *palace = pal;
+    return kDungeonItemNativeId[kind];
+  }
+  switch (item) {
+  case 0x62: return 0x5e;  // progressive blade
+  case 0x63: return 0x5f;  // progressive shield
+  case 0x64: return 0x61;  // progressive gloves
+  case 0x65: return 0x60;  // progressive armor
+  case 0x66: return 0x64;  // progressive bow
+  case 0x82: return 0x14;  // progressive ocarina
+  }
+  if (item >= 0x60 && item <= 0x61)
+    return 0x4e;  // magic meter upgrade
+  if (item >= 0x50 && item <= 0x5f)
+    return 0x4c;  // bomb / arrow capacity
+  if (item >= 0x67 && item <= 0x76)
+    return 0x36;  // wallet: rupees
+  if (item >= 0x77 && item <= 0x7a)
+    return 0x4c;  // progressive capacity
+  if (item >= 0x7b && item <= 0x81)
+    return BOT_SEED_CRYSTAL;
+  if (item >= 0xb0 && item <= 0xbf)
+    return BOT_SEED_NOT_OURS;  // another world's item
+  return -1;
+}
+
+static int BotSeedChestItem(uint16_t room, uint8_t slot, int *palace) {
+  *palace = -1;
+  if (room == 0xffff)
+    return GameHook_PeekChestOverride(-1, 0);
+  return BotSeedAlttprId(GameHook_PeekChestOverride(room, slot), palace);
+}
+
 static struct ap_snes9x g_bot_emu = {
   .base = BotBase,
+  .seed_chest_item = BotSeedChestItem,
   .save = BotSave,
   .load = BotLoad,
   .info_string_ptr = &g_bot_info,
