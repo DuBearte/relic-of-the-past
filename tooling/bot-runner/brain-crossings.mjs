@@ -13,9 +13,11 @@ const gridDir = (dx, dy) => {
 
 const dirBetween = (a, b) => {
   if (a === undefined || b === undefined || ((a ^ b) & GAME_ROOM_OW) !== 0) return undefined;
-  const width = (a & GAME_ROOM_OW) !== 0 ? 8 : 16;
+  const overworld = (a & GAME_ROOM_OW) !== 0;
+  const width = overworld ? 8 : 16;
+  const rows = overworld ? 8 : Infinity;
   const pa = a & 0x7fff, pb = b & 0x7fff;
-  return gridDir((pb % width) - (pa % width), Math.floor(pb / width) % 8 - Math.floor(pa / width) % 8);
+  return gridDir((pb % width) - (pa % width), (Math.floor(pb / width) % rows) - (Math.floor(pa / width) % rows));
 };
 
 const DIR_NAMES = ['', 'U', 'D', 'L', 'R'];
