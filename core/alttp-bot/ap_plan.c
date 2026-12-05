@@ -1437,11 +1437,21 @@ struct goto_search {
 
 // Several nodes can share game ids (a room's door and stairs both face up); a transition that does
 // not lead anywhere known yet is preferred, since walking to it finds something new.
+// An overworld area index lies on a screen when the screen covers that area's 0x200 px square (a
+// large area's screen covers four indexes).
+static bool
+goto_room_matches(const struct ap_screen * screen, const struct ap_node * node, uint16_t room) {
+    if (!(room & AP_GAME_ROOM_OW) || XYINDOORS(screen->tl)) return node->game_room == room;
+    uint16_t area = room & 0x7F;
+    struct xy at = XY((area & 7) * 0x200 + 0x100, ((area >> 3) & 7) * 0x200 + 0x100 + (area >= 0x40 ? 0x1000 : 0));
+    return XYIN(at, screen->tl, screen->br);
+}
+
 static void
 goto_find(const struct ap_screen * screen, void * ctx) {
     struct goto_search * q = ctx;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
-        if (node->game_room != q->room || node->game_index != q->index || node->type != q->type) continue;
+        if (!goto_room_matches(screen, node, q->room) || node->game_index != q->index || node->type != q->type) continue;
         if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
     }
 }
