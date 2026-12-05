@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // The game's own totals, for the bot's coverage report (ap_report.c). The host fills them from the
@@ -37,6 +38,10 @@ struct ap_snes9x {
     int (*seed_chest_item)(uint16_t room, uint8_t slot, int * palace);
     // Optional (NULL = no coverage report): fill |out| with the game's totals; 0 on success.
     int (*game_totals)(struct ap_game_totals * out);
+    // Optional (NULL = rooms are only mapped by walking in): build underworld room |room| into game
+    // memory as if Link stood in it, call ap_map_prebuild_here, then put game memory back exactly.
+    // 0 on success.
+    int (*prebuild_room)(uint16_t room);
 };
 
 // in ap_snes.c
@@ -54,6 +59,10 @@ void ap_stuck_export(const char * filename);
 void ap_stuck_save_states(int max);
 // in ap_report.c: print the run report and the coverage report (map against the game's totals)
 void ap_report_print(void);
+// in ap_map_nodes.c: map the room game memory currently holds (no sprites), for prebuild_room
+void ap_map_prebuild_here(void);
+// in ap_map_nodes.c: whether rooms next to Link's are mapped before he enters them (default on)
+extern bool ap_map_prebuild_enabled;
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included
 void ap_plan_resume(void);
 

@@ -38,22 +38,12 @@ static void CaptureToggleFloorPositions(void) {
   }
 }
 
-EMSCRIPTEN_KEEPALIVE
-int WasmBuildRoomAttrGrid(int room_id) {
-  if (!NavQueryGate()) {
-    memset(g_nav_room_grid, 0, sizeof(g_nav_room_grid));
-    return (int)g_nav_room_grid;
-  }
-  // Building a room is a WRITE, not a read: Dungeon_LoadRoom and the attribute loaders
-  // draw into the very tilemap and collision tables the running game walks on, and they
-  // reach much further than the room being drawn: room header fields, object and torch
-  // lists, the session-wide pushed-block record, the draw cursors. Anything they leave
-  // behind is a live-state bug: re-stamped door attrs strand the player inside a doorway,
-  // and a re-stamped object list puts a lifted pot's collision back over the switch under
-  // it. Enumerating those fields by hand is a losing game, so snapshot all of WRAM and
-  // put it back. Every global here is a view into g_ram, so one memcpy covers the lot.
-  memcpy(g_nav_room_ram_backup, g_ram, sizeof(g_ram));
-
+// Build room |room_id| into the live WRAM tables the way the game would on entry: its tilemap, its
+// tile attributes (base, theme, objects, doors, the second cartridge's overlay, the barrier state,
+// opened shutters), door and chest tables and header. Everything it writes is the running room's
+// state, so callers snapshot WRAM first and restore it after reading (WasmBuildRoomAttrGrid, and the
+// bot's room prebuild in bot_bridge.c).
+void NavLoadRoomIntoWram(int room_id) {
   // Set target room
   dungeon_room_index = (uint16)room_id;
 
@@ -123,6 +113,25 @@ int WasmBuildRoomAttrGrid(int room_id) {
     }
     dung_door_opened_incl_adjacent = open_bits;
   }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int WasmBuildRoomAttrGrid(int room_id) {
+  if (!NavQueryGate()) {
+    memset(g_nav_room_grid, 0, sizeof(g_nav_room_grid));
+    return (int)g_nav_room_grid;
+  }
+  // Building a room is a WRITE, not a read: Dungeon_LoadRoom and the attribute loaders
+  // draw into the very tilemap and collision tables the running game walks on, and they
+  // reach much further than the room being drawn: room header fields, object and torch
+  // lists, the session-wide pushed-block record, the draw cursors. Anything they leave
+  // behind is a live-state bug: re-stamped door attrs strand the player inside a doorway,
+  // and a re-stamped object list puts a lifted pot's collision back over the switch under
+  // it. Enumerating those fields by hand is a losing game, so snapshot all of WRAM and
+  // put it back. Every global here is a view into g_ram, so one memcpy covers the lot.
+  memcpy(g_nav_room_ram_backup, g_ram, sizeof(g_ram));
+
+  NavLoadRoomIntoWram(room_id);
 
   // Take everything out before the restore, and return the copy. Returning
   // dung_bg2_attr_table would hand back memory we are about to overwrite, and would alias

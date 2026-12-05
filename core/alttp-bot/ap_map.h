@@ -63,6 +63,9 @@ DIR_LIST
     X(OVERLAY) \
     X(KEYBLOCK) \
 
+#define AP_GAME_ROOM_OW 0x8000
+#define AP_GAME_INDEX_NONE 0xFF
+
 struct ap_screen;
 struct ap_node {
     struct ap_screen * screen;
@@ -83,6 +86,11 @@ struct ap_node {
     struct ap_goal * goal;
     struct ap_item_loc * item_loc;
     uint8_t overlay_index;
+    // Game ids (roadmap item 6), so nodes line up with the dataset's records: the underworld room,
+    // or AP_GAME_ROOM_OW | overworld area, and the node's index there (a chest's or key block's
+    // slot, a transition's direction; AP_GAME_INDEX_NONE otherwise).
+    uint16_t game_room;
+    uint8_t game_index;
 
     enum ap_node_type {
 #define X(type) CONCAT(NODE_, type),

@@ -146,6 +146,9 @@ static inline bool TrackerQueryGate(void) {
   return (enhanced_features3 & kFeatures3_TrackerQueries) != 0;
 }
 
+// Build any room into the live WRAM tables (state_queries_room_grid.c); callers restore WRAM after.
+void NavLoadRoomIntoWram(int room_id);
+
 static inline bool NavQueryGate(void) {
   return (enhanced_features3 & kFeatures3_NavigationQueries) != 0;
 }

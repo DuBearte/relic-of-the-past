@@ -72,3 +72,13 @@ Answers are only as good as the dataset; see the gaps filed from roadmap item 7.
 `saveProgress`): small keys held per dungeon, the big keys, and the checks done. Alone it prints them;
 with `--from`/`--to` the route uses them (the keys held instead of assuming every key, and the done
 checks).
+
+## Rooms mapped before entry (roadmap item 6, in progress)
+
+When Link enters an underworld room, the bot maps the rooms its doors lead to before he walks in:
+the core builds each one into game memory with the navigation loader, the bot maps it, and every byte
+of game memory is put back (checked: game memory over 100,000 frames is identical with this on or as
+a build-and-restore only). Doors facing each other across a room or cell border are linked, and nodes
+carry game ids (room or overworld area, and slot or direction). `--no-prebuild` turns it off.
+`--warp ROOM:COL:ROW[:PALACE]` puts Link in a room after loading (a test aid; the palace index sets the
+current dungeon).
