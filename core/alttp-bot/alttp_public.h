@@ -31,6 +31,8 @@ void ap_tick(uint32_t frame, uint16_t * joypad);
 // in ap_map.c and ap_stuck.c
 void ap_map_export(const char * filename);
 void ap_stuck_export(const char * filename);
+// in ap_stuck.c: save a game state at the first failure of each goal, at most |max| per run
+void ap_stuck_save_states(int max);
 // in ap_plan.c: leave manual mode and retry every goal, dropped ones included
 void ap_plan_resume(void);
 

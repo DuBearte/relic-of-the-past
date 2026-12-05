@@ -79,6 +79,28 @@ find_or_add(const char * goal) {
     return e;
 }
 
+// With ap_stuck_save_states(n), the first failure of each goal in a run saves a game state named
+// stuck-<frame> (BotSave), so the spot can be replayed from that file; at most n per run. Off by
+// default (the app keeps no such files).
+static int stuck_states_max;
+
+void
+ap_stuck_save_states(int max) {
+    stuck_states_max = max;
+}
+
+static void
+save_stuck_state(const char * goal_text) {
+    static int saved;
+    if (saved >= stuck_states_max || ap_emu == NULL || ap_emu->save == NULL) return;
+    char name[32];
+    snprintf(name, sizeof name, "stuck-%08lu", (unsigned long) ap_frame);
+    if (ap_emu->save(name) == 0) {
+        saved++;
+        LOGB("Stuck: saved state %s for goal %s", name, goal_text);
+    }
+}
+
 void
 ap_stuck_record(const struct ap_goal * goal, const struct ap_task * task) {
     char goal_text[160];
@@ -89,6 +111,7 @@ ap_stuck_record(const struct ap_goal * goal, const struct ap_task * task) {
     if (!e->seen_this_run) {
         e->seen_this_run = true;
         e->runs++;
+        save_stuck_state(goal_text);
     }
     e->quiet_runs = 0;
     copy_field(e->task, sizeof e->task, task != NULL ? ap_print_task(task) : "-");

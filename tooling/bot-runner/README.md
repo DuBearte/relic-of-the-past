@@ -29,3 +29,22 @@ Same inputs and the same seed give the same run, frame for frame.
 The bot's ROM tables are Japan 1.0 addresses; with another ROM it can stop on an assertion.
 Randomizer chest overrides are not loaded, so the run plays vanilla item placements.
 The run ends by printing one `[bot] cheat` line per cheat with how often it fired.
+
+## Save states and replaying a stuck spot
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--state FILE` | start from this game state; `FILE.map` and `FILE.stuck` are used when present | |
+| `--save-every N` | save a state every N frames to `OUT/states/frame-<frame>.sav` (needs `--out`) | off |
+| `--stuck-states N` | with `--out`, save a state at the first failure of each goal, at most N | 8 |
+
+With `--out`, the first time a goal fails in a run the bot saves `OUT/states/stuck-<frame>.sav`, and
+`--save-every` adds `frame-<frame>.sav` with the bot's map and stuck report beside it (`.map`, `.stuck`).
+To replay a stuck spot, start a run from one of those files, as many times as needed:
+
+```bash
+pnpm bot:run --state /tmp/bot-run/states/frame-00020000.sav --frames 3000 --verbose
+```
+
+In the core, these are the bot's `save`/`load` hooks (`BotSave`/`BotLoad` in
+`core/game-hooks/bot_bridge.c`, exported as `WasmBotSaveState`/`WasmBotLoadState`).
