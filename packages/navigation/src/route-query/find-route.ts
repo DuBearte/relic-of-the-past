@@ -5,6 +5,7 @@ import type { Adjacency, ScreenEdge } from '../simulation/engine/traversal/trave
 import { edgeMissing } from './edge-missing';
 import { reachContextOf } from './reach-context-of';
 import { withAllKeys } from './with-all-keys';
+import { withHeldKeys } from './with-held-keys';
 import { resolveScreen } from './resolve-screen';
 import { BLOCKED_EDGE_COST } from './find-route.constants';
 import type { RouteAnswer, RouteQuery, RouteStep, Visit } from './route-query.type';
@@ -58,9 +59,10 @@ const findRoute = (query: RouteQuery): RouteAnswer => {
   const from = resolveScreen(query.from);
   const to = resolveScreen(query.to);
   const items = new Set(query.items);
-  const keys = query.keys ?? 'all';
-  const ctx = reachContextOf(items, query.events ?? [], keys);
-  const have = { items: keys === 'all' ? withAllKeys(items) : items, checks: new Set(query.checks ?? []) };
+  const keys = query.keys ?? (query.smallKeys || query.bigKeys ? 'held' : 'all');
+  const ctx = reachContextOf(query, items, keys);
+  const keyItems = keys === 'all' ? withAllKeys(items) : withHeldKeys(items, query);
+  const have = { items: keys === 'none' ? items : keyItems, checks: new Set(query.checks ?? []) };
   const visits = search(from, (edge) => edgeMissing(edge, ctx, have, keys));
   const connected = visits.has(to);
   const steps = connected ? stepsTo(visits, from, to) : [];

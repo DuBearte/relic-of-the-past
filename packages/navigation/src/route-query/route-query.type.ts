@@ -1,8 +1,8 @@
 /* @layer shared-game @kind types */
-import type { CheckId, ConnectionId, ItemId, ScreenId } from '@rotp/game-data';
+import type { CheckId, ConnectionId, DungeonId, ItemId, ScreenId } from '@rotp/game-data';
 import type { ScreenEdge } from '../simulation/engine/traversal/traversal.type';
 
-type KeyPolicy = 'all' | 'none';
+type KeyPolicy = 'all' | 'none' | 'held';
 
 interface RouteQuery {
   from: string;
@@ -11,6 +11,8 @@ interface RouteQuery {
   checks?: readonly CheckId[];
   events?: readonly string[];
   keys?: KeyPolicy;
+  smallKeys?: ReadonlyMap<DungeonId, number>;
+  bigKeys?: ReadonlySet<DungeonId>;
 }
 
 interface RouteStep {
