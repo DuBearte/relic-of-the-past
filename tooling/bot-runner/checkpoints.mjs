@@ -140,6 +140,7 @@ const enterBossRoom = (core, cp) => {
 };
 
 const SNES_DOWN_EXIT_FRAMES = 20;
+const LINK_STATE_GROUND = 0;
 const EXIT_TRIES = 30;
 
 const walkOut = (core, cp) => {
@@ -160,6 +161,7 @@ const place = (core, cp) => {
   else if (cp.kind === 'boss') enterBossRoom(core, cp);
   else if (cp.kind === 'house') walkOut(core, cp);
   if (cp.palace !== undefined) core.ram.set(RAM.dungeonId, cp.palace);
+  core.ram.set(RAM.linkState, LINK_STATE_GROUND);
 };
 
 const describe = (ram) => {

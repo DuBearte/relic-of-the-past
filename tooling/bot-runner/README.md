@@ -33,6 +33,35 @@ The run ends by printing one `[bot] cheat` line per cheat with how often it fire
 coverage report (`[bot] coverage:` overworld areas, underworld rooms and chests in the map, "x of y"
 against the game's own tables).
 
+## Regression check (`pnpm bot:check`)
+
+Run before merging any bot PR, and paste its output in the PR. It plays the runs listed in
+`check-baseline.txt` (about 35 s on 16 cores) and prints one line per run: `PASS`, `FAIL` (with what got
+worse), `NEW` (no baseline for this machine yet), `SKIP` (start file missing) or `ERR`. It exits 1 when a
+run is worse than its baseline and 2 when a run could not be played or the WASM core is older than
+`core/alttp-bot`.
+
+A run fails with fewer checks collected, rooms or overworld areas seen, or with more cheat writes,
+deaths or distinct failed goals than its baseline line. Doing better passes and says so; `--update` then
+raises the baseline (and records lines for runs marked `NEW`).
+
+| Option | Meaning |
+| --- | --- |
+| `--make-starts` | build the saved-state starts first: 60,000 frames from the `rando` profile's save with an empty map, a state every 10,000 frames, into `DATA/bot/check/lw-10k.sav` ... `lw-60k.sav` |
+| `--update` | write this machine's numbers into `check-baseline.txt` |
+| `--only NAME[,NAME]` | play only these runs |
+| `--keep DIR` | keep each run's map, goals and log in `DIR/<name>` |
+| `--data DIR` | the app's data folder |
+
+Each line of `check-baseline.txt` is: name, start, frames, start hash, then the numbers. A start is `save`
+(the `rando` profile's save, empty bot map), `start:NAME` (`DATA/bot/check/NAME.sav`) or
+`checkpoint:NAME` (`DATA/bot/checkpoints/NAME.sav`, roadmap item 5a). Starts are built locally from each
+machine's own save, never committed, so the hash says which machine's start a line belongs to; a run can
+have one line per machine. On a new machine: `pnpm bot:check --make-starts --update` once, then commit the
+new lines. Checkpoint runs (`sanctuary`, `eastern` so far) need `pnpm bot:checkpoints` first; checkpoints are
+built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
+as each dungeon item closes.
+
 ## Save states and replaying a stuck spot
 
 | Option | Meaning | Default |
