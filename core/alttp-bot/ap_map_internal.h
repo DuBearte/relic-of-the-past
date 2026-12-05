@@ -123,6 +123,8 @@ struct ap_screen * ap_update_map_screen(bool force);
 void ap_map_add_scripts_to_screen(struct ap_screen * screen);
 void ap_map_add_constants_to_screen(struct ap_screen * screen);
 void ap_map_add_sprite_nodes_to_screen(struct ap_screen * screen);
+void ap_map_add_kill_nodes_to_screen(struct ap_screen * screen);
+bool ap_map_restore_kill_node(struct ap_screen * screen, const char * name, struct xy at);
 void ap_map_add_nodes_to_screen(struct ap_screen * screen);
 int ap_map_record_transition_from(struct ap_node * src_node);
 void ap_node_islocked_print(struct ap_node * node);

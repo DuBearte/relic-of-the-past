@@ -108,6 +108,8 @@ ap_map_import(const char * filename) {
             assert_bp(rc == 13);
             node->type = node_type;
             if (node->type == NODE_SCRIPT) {
+                // Hand-written scripts come back from ap_scripts; generated kill nodes by name.
+                ap_map_restore_kill_node(screen, node->name, node->tl);
                 free(node);
                 continue;
             }

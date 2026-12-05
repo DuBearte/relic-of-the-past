@@ -403,7 +403,7 @@ int WasmBotExportMemory(void) {
 }
 
 // Turn one of the bot's cheats on or off by name (ap_cheat.c: health, bombs, arrows, hammer,
-// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, or all). 0 for an unknown name.
+// gloves, lamp, sword, hookshot, teleport, intro_skip, seed_read, bigkeys, or all). 0 for an unknown name.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotSetCheat(const char *name, int on) { return ap_cheat_set(name, on != 0) ? 1 : 0; }
 
