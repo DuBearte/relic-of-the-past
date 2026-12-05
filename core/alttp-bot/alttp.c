@@ -156,6 +156,9 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
         JOYPAD_MASH(A, 0x01);
     } else if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2) {
         JOYPAD_MASH(A, 0x01);
+    } else if (*ap_ram.link_state == LINK_STATE_ASLEEP) {
+        // New game: after Zelda's message Link only gets out of bed on a fresh button press.
+        JOYPAD_MASH(A, 0x01);
     } else if (*ap_ram.link_state == LINK_STATE_FALLING_HOLE && *ap_ram.link_falling >= 2) {
         INFO("Falling into a hole...");
     } else if (*ap_ram.link_state != LINK_STATE_GROUND
