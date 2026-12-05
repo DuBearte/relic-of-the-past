@@ -1,13 +1,7 @@
 #include "ap_map_internal.h"
+#include "ap_blocks.h"
 
 static const struct ap_script ap_scripts[] = {
-    {
-        .start_tl = XY(0x9af8, 0x21c0),
-        .start_item = -1,
-        .sequence = "^^<^v>>^<^",
-        .type = SCRIPT_SEQUENCE,
-        .name = "Dam Chest Block Puzzle",
-    },
     {
         .start_tl = XY(0xaaf0, 0x2340),
         .start_item = INVENTORY_BOMBS,
@@ -487,6 +481,13 @@ ap_update_map_screen(bool force)
         ap_map_add_sprite_nodes_to_screen(screen);
     }
     last_map_index = index;
+
+    // Once per visit to a screen: a block puzzle between Link and something he can't reach yet.
+    static const struct ap_screen * blocks_planned_for = NULL;
+    if (blocks_planned_for != screen) {
+        blocks_planned_for = screen;
+        ap_blocks_plan(screen);
+    }
 
     ap_map_screen_update_distances(screen);
 
