@@ -53,7 +53,7 @@ ap_enemy_near(struct xy link, int px)
 }
 
 #define AP_DEFEND 1 // 0 turns the fight reflex off (for comparisons)
-#define AP_DEFEND_PX 28 // an enemy this close to Link's box gets faced and struck
+#define AP_DEFEND_PX 36 // an enemy this close to Link's box gets faced and struck
 
 #define AP_DEFEND_GIVE_UP_FRAMES 240  // no damage to it in this long: it can't be hurt (yet)
 #define AP_TROOPER_RUSH_PX 72
@@ -97,7 +97,7 @@ ap_enemy_to_strike(struct xy link)
 #define AP_BALL_REACH_PX 84
 #define AP_BALL_HUG_PX 16
 #define AP_ALIGN_PX 6    // across it: off by more than this and the swing misses
-#define AP_SPIN 1
+#define AP_SPIN 0 // the spin attack: off, holding B to charge it cost far more hits than it saved (bot:check)
 #define AP_DODGE 1
 #define AP_SPIN_CHARGED 48 // the game's spin charge (0x79) that releases a spin attack
 #define AP_SPIN_REACH_PX 12 // the spin's box reaches about 14 px past Link's own box
