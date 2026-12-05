@@ -876,7 +876,8 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_MASH(A, 0x01); // Lift
     } else if (*ap_ram.carrying_bit7) {
         JOYPAD_MASH(A, 0x01);
-    } else if ((ap_tile_attrs[tile] & TILE_ATTR_HMMR) && *ap_ram.inventory_hammer != 0) {
+    } else if ((ap_tile_attrs[tile] & TILE_ATTR_HMMR) && *ap_ram.inventory_hammer != 0
+               && !(tile == 0x27 && XYINDOORS(next_xy))) {
         if (*equip_out == INVENTORY_HAMMER) {
             JOYPAD_MASH(Y, 0x1);
         }
@@ -1314,6 +1315,9 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 struct xy mapxy = XYOP2(XYOP1(XY(x, y), * 8), +, screen->tl);
                 uint8_t raw_tile = ap_map_attr(mapxy);
                 uint16_t tile = ap_tile_attrs[raw_tile];
+                // Indoors, 0x27 is never a hammer peg (dungeon pegs are 0x70-0x7F replacement tiles):
+                // it is a pushed block, an opened chest or a statue. Solid, not hammerable (#5).
+                if (raw_tile == 0x27 && XYINDOORS(screen->tl)) tile = 0;
                 state[y][x].tile_attrs = tile;
                 state[y][x].raw_tile = raw_tile;
                 uint8_t ledge_mask = 0;
