@@ -1101,6 +1101,9 @@ ap_goal_fail(struct ap_goal * goal)
         ap_active_goal = NULL;
 }
 
+// Whether the goal asked for with ap_plan_goto had its "no path" checked against fresh distances.
+static bool ap_forced_goal_rechecked = false;
+
 static void
 ap_goal_evaluate()
 {
@@ -1139,6 +1142,12 @@ retry_new_goal:;
             ap_goal_complete(ap_forced_goal);
         } else if (forced != GOAL_SCORE_UNSATISFIABLE && forced != GOAL_SCORE_GT_LIMIT) {
             min_goal = ap_forced_goal;
+        } else if (forced == GOAL_SCORE_UNSATISFIABLE && !ap_forced_goal_rechecked) {
+            // The cached distances of screens Link left may be stale: redo them once and score again.
+            ap_forced_goal_rechecked = true;
+            ap_map_update_all_distances();
+            LOGB("Requested goal has no path; recomputed all screen distances");
+            goto retry_new_goal;
         } else {
             LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
         }
@@ -1537,6 +1546,7 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
     if (goal == NULL) goal = ap_goal_add(type, q.found);
     if (goal == NULL) return -1;
     ap_forced_goal = goal;
+    ap_forced_goal_rechecked = false;
     ap_active_goal = NULL;
     ap_new_goals = true;
     ap_manual_mode = false;
