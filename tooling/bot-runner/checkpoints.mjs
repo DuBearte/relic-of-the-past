@@ -191,4 +191,8 @@ const main = async () => {
   console.log(`wrote ${CHECKPOINTS.length} checkpoints to ${outDir}`);
 };
 
-main().then(() => process.exit(0), (e) => { console.error(`checkpoints: ${e.message}`); process.exit(1); });
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().then(() => process.exit(0), (e) => { console.error(`checkpoints: ${e.message}`); process.exit(1); });
+}
+
+export { boot };

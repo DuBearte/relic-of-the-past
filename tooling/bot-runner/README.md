@@ -62,6 +62,55 @@ new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss` so far) need 
 built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
 as each dungeon item closes.
 
+## Progress ladder (`pnpm bot:ladder`)
+
+The ladder asks one question: starting from a fresh save, with the brain on and every cheat off, how far
+does the bot get through the game? It plays one long headless run and ends with one line:
+
+    ladder: reached 3 of 40 (Zelda rescued), stopped at sanctuary reached: no progress for 36000 frames in room 12; goal kept failing: ...
+
+- **N of M** counts rungs from the top of `ladder.data.mjs` until the first one that does not hold.
+  Rungs reached out of order are shown as `[+K later rungs]` and do not raise N.
+- **Stopped at** is the first rung that does not hold. **Why** is the best reason the run can give:
+  `died N times without progress, last in <where>`; `no progress for <stall> frames in <where>` or
+  `out of frames`, followed by what the brain knows: `no route to <check> (missing ...)` from the route
+  query, `goal kept failing: <check> (gave up N times)`, or `the brain had nothing left to go for`.
+- The stop is saved as `DATA/bot/ladder/ladder-stop.sav` (with the bot's map and run log next to it), so
+  `pnpm bot:run --state <that file> --brain` replays it.
+
+Options: `--frames N` (default 300000), `--from <checkpoint>` (start from `DATA/bot/checkpoints/<name>.sav`;
+rungs the checkpoint's items already satisfy count as held), `--cheat NAME=on` (reported as a cheat run,
+never the headline), `--stall N` (frames without a new rung or check before stopping, default 36000),
+`--deaths N` (default 3), `--out DIR`, `--record`.
+
+### The rungs
+
+`ladder.data.mjs` is generated: `node tooling/bot-runner/ladder-gen.mjs` builds the vanilla placement
+(`buildNormalPlacement()` in `packages/randomizer`), sweeps it sphere by sphere with the randomizer's own
+rules (small keys assumed: the bot opens key doors itself), and keeps the progression items, pendants,
+crystals and story events in that order. Each rung has a save test (an item byte, a pendant or crystal
+bit, the progress byte); Ganon and the credits are appended by hand because the sweep stops short of Ganon.
+Edit the tables in `ladder-gen.mjs`, not the data file. In a rung, `check` is the location or event that
+gives it and `any` lists its tests, one of which must hold: `at` is a save byte (0x7EF000 + at), `ram` a
+WRAM byte (0x7E0000 + ram), with `min`, `mask` or `equals`.
+
+### The record
+
+`ladder-record.txt` holds the headline (fresh save, cheats off) each time it goes up:
+run `pnpm bot:ladder --record`, then add the PR that raised it at the end of the new line.
+`pnpm bot:check` prints the latest line at the end.
+
+### How it is used
+
+- **The next task is whatever stopped the ladder.** Before claiming a roadmap item, run `pnpm bot:ladder`,
+  read the stop line, and work on that. Open or reuse an issue named for the blocker and link the roadmap
+  item it belongs to.
+- **The second session works ahead** with `--from <checkpoint>` on the next rung that is not blocked by the
+  same thing, so the two never fix the same stop.
+- Work that is not on the path waits until it blocks a rung. The roadmap items stay the list of
+  capabilities; the ladder decides their order.
+- Every bot PR states the ladder headline before and after.
+
 ## Save states and replaying a stuck spot
 
 | Option | Meaning | Default |

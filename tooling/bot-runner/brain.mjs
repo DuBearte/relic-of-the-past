@@ -201,13 +201,13 @@ const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
   call('WasmSetGateWord', 3, call('WasmGetGateWord', 3) | TRACKER_QUERIES);
   for (const cheat of FREE_HOOKS) if (!cheatsOn.has(cheat)) call('WasmBotSetCheat', cheat, 0);
   call('WasmBotSetHostPicksChecks', 1);
-  return { chooser: createChooser(brain, mod, call, log), close: () => brain.server.close() };
+  return { chooser: createChooser(brain, mod, call, log), close: () => brain.server.close(), brain, readState: () => readState(brain, mod, call) };
 };
 
-const startBrain = async ({ root, mod, call, opts, log, framesFirst }) => {
+const startBrain = async ({ root, mod, call, opts, log, framesFirst, print = console.log }) => {
   const cheatsOn = new Set(opts.cheats.filter((c) => c.endsWith('=on')).map((c) => c.split('=')[0]));
   call('WasmBotRunFrames', framesFirst);
-  return enableBrain({ root, mod, call, cheatsOn, log: (line) => { log.push(line); console.log(line); } });
+  return enableBrain({ root, mod, call, cheatsOn, log: (line) => { log.push(line); print(line); } });
 };
 
 export { startBrain };
