@@ -79,6 +79,7 @@ extern bool ap_manual_mode;
     X(sprite_x_hi,          uint8_t,   0x7E0D30)   \
     X(sprite_spawned,       uint8_t,   0x7E0D80)   \
     X(sprite_state,         uint8_t,   0x7E0DD0)   \
+    X(ancilla_type,         uint8_t,   0x7E0C4A)   \
     X(sprite_type,          uint8_t,   0x7E0E20)   \
     X(sprite_subtype1,      uint8_t,   0x7E0E30)   \
     X(sprite_hp,            int8_t,    0x7E0E50)   \

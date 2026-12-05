@@ -11,6 +11,8 @@
 #define MODULE_OVERWORLD_SPECIAL 0x0B
 #define MODULE_GAME_OVER 0x12
 #define SRAM_ROOM_CHEST_BIT 0x10
+#define AP_ANCILLA_SLOTS 10
+#define AP_ANCILLA_ITEM_RECEIPT 0x22
 
 static struct {
     unsigned long items;
@@ -23,6 +25,7 @@ static struct {
     uint8_t last_health;
     uint8_t last_module;
     uint8_t last_link_state;
+    uint8_t last_ancilla[AP_ANCILLA_SLOTS];
     bool started;
 } run;
 
@@ -46,7 +49,11 @@ ap_report_tick(void) {
                 PRIXYF(link), best >= 0 ? ap_sprites[best].type : 0, best >= 0 ? best_dist : -1);
         }
         if (module == MODULE_GAME_OVER && run.last_module != MODULE_GAME_OVER) run.deaths++;
-        if (state == LINK_STATE_RECVING_ITEM && run.last_link_state != LINK_STATE_RECVING_ITEM) run.items++;
+        // Every item given to Link (chest, NPC, heart piece, small rupee chest) starts the game's
+        // item-receipt effect; the hold-up pose alone misses the small items.
+        for (int i = 0; i < AP_ANCILLA_SLOTS; i++) {
+            if (ap_ram.ancilla_type[i] == AP_ANCILLA_ITEM_RECEIPT && run.last_ancilla[i] != AP_ANCILLA_ITEM_RECEIPT) run.items++;
+        }
     }
     if (module == MODULE_DUNGEON && *ap_ram.dungeon_room < AP_GAME_ROOMS) {
         run.rooms_seen[*ap_ram.dungeon_room] = 1;
@@ -56,6 +63,7 @@ ap_report_tick(void) {
     run.last_health = health;
     run.last_module = module;
     run.last_link_state = state;
+    for (int i = 0; i < AP_ANCILLA_SLOTS; i++) run.last_ancilla[i] = ap_ram.ancilla_type[i];
     run.started = true;
 }
 
