@@ -186,6 +186,20 @@ ap_path_heuristic(struct xy src, struct xy dst_tl, struct xy dst_br);
 int
 ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out);
 
+// Hookshot hops (see ap_map.c). Outdoor hookshot posts/fences (game attr 0x27 that is not a hammer
+// peg) are cached as this value: a wall to the walker, a target to the hookshot. The game itself
+// uses 0x03 only as a plain wall, which it treats the same as 0x01.
+#define AP_ATTR_OW_HOOK_POST 0x03
+
+// After ap_follow_targets reaches the launch point of a hookshot hop it stops walking and leaves a
+// request here: the direction to fire, where Link stands and where he should land.
+bool
+ap_hook_take_request(uint8_t * dir_out, struct xy * from_out, struct xy * to_out);
+
+// A hop fired from `from` in `dir` did not carry Link: leave it out of later paths.
+void
+ap_hook_note_failed(struct xy from, uint8_t dir);
+
 void
 ap_joypad_setdir(uint16_t * joypad, uint8_t dir);
 

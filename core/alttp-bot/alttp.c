@@ -8,6 +8,12 @@
 #include "ap_snes.h"
 #include "ap_stuck.h"
 
+// Temporary test switch: 1 gives the bot the hookshot every frame, so its hookshot hops over gaps
+// (ap_map.c ap_hook_find_hop, TASK_HOOKSHOT) can be tried without finding the item first.
+#ifndef AP_CHEAT_HOOKSHOT
+#define AP_CHEAT_HOOKSHOT 0
+#endif
+
 void
 ap_tick(uint32_t frame, uint16_t * joypad) {
     assert_bp(frame == 0 || frame == ap_frame + 1);
@@ -30,6 +36,9 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF)
         *(uint8_t *) (uintptr_t) ap_ram.inventory_sword = 1;
     *(uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_LAMP] = 1;
+#if AP_CHEAT_HOOKSHOT
+    *(uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_HOOKSHOT] = 1;
+#endif
 
     ap_req_update();
 
