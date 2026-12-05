@@ -15,6 +15,11 @@ static void reqmask_set(struct ap_reqmask * mask, enum ap_requirement req) {
     BM_SET(mask->bits, req);
 }
 
+static void reqmask_clear(struct ap_reqmask * mask, enum ap_requirement req) {
+    assert(req < _REQUIREMENT_MAX);
+    mask->bits[req / 64] &= ~(1ull << (req % 64));
+}
+
 static bool reqmask_match(const struct ap_reqmask * src) {
     if (BM_ISEMPTY(src->bits)) return false;
     return BM_ISMATCH(src->bits, current_reqmask.bits);
@@ -48,6 +53,10 @@ void ap_req_update() {
     }
     REQUIREMENT_LIST
 #undef X
+    // A bow with an empty quiver does nothing: count it only with arrows (#22).
+    if (*ap_ram.inventory_quiver == 0) {
+        reqmask_clear(&current_reqmask, REQUIREMENT_BOW);
+    }
     if (*ap_ram.inventory_sword > 1) {
         reqmask_set(&current_reqmask, REQUIREMENT_MASTER_SWORD);
     }

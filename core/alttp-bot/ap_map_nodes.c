@@ -1466,7 +1466,7 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
                     uint16_t bit = 1 << (15 - node->screen->dungeon_id);
                     *unlockable_out =  *ap_ram.sram_dungeon_bigkeys & bit;
                 } else if (ap_door_attrs[node->door_type] & DOOR_ATTR_BOMB) {
-                    *unlockable_out = true;
+                    *unlockable_out = *ap_ram.inventory_bombs > 0; // no bombs, no way through (#22)
                 }
 
                 uint16_t bit = 0;
