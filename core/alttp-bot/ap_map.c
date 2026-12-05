@@ -3481,6 +3481,11 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
             return true;
         }
         if (node->type == NODE_CHEST) {
+            // An opened chest is not locked. The game's room state says so directly; its tiles read
+            // as a wall once the bot's map marks it solid (see ap_is_opened_chest_tile).
+            if (node->screen->dungeon_room != (uint16_t) -1 && node->tile_attr >= 0x58 && node->tile_attr <= 0x5D &&
+                    (ap_ram.sram_room_state[node->screen->dungeon_room] & (1 << (node->tile_attr - 0x58 + 4))))
+                return false;
             return !(ap_tile_attrs[lock_attr] & TILE_ATTR_CHST || lock_attr == 0x27); // 0x27: opened chest
         }
         return false;
