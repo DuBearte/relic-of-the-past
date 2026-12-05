@@ -477,6 +477,46 @@ const LW_INTERIORS_DEATH_MOUNTAIN_CONNECTIONS: ConnectionRecord[] = [
     canExit: false,
     tags: [],
   },
+  // Old Man Cave: rooms 0xF0 and 0xF1 are one dark cave, walked through both ways (#102).
+  {
+    id: 'connection-1638',
+    screenId: 'screen-190',
+    toConnectionId: 'connection-1639',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    requirements: { itemId: 'item-019' },
+    tags: [],
+  },
+  {
+    id: 'connection-1639',
+    screenId: 'screen-489',
+    toConnectionId: 'connection-1638',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    requirements: { itemId: 'item-019' },
+    tags: [],
+  },
+  // Death Mountain Return Cave: rooms 0xE6 and 0xE7 walk through both ways (#102).
+  {
+    id: 'connection-1640',
+    screenId: 'screen-191',
+    toConnectionId: 'connection-1641',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    tags: [],
+  },
+  {
+    id: 'connection-1641',
+    screenId: 'screen-490',
+    toConnectionId: 'connection-1640',
+    kind: 'door',
+    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
+    canExit: true,
+    tags: [],
+  },
 ];
 
 export { LW_INTERIORS_DEATH_MOUNTAIN_CONNECTIONS };
