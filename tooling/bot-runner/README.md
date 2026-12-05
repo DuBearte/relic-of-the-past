@@ -67,3 +67,8 @@ list story events and completed checks; `--json` prints the answer as JSON. The 
 crossing on the route and what it still needs: requirement tokens (`moonpearl`, `lift.2`, ...) and
 items from a connection's own `requirements`. The route needing the fewest blocked crossings wins.
 Answers are only as good as the dataset; see the gaps filed from roadmap item 7.
+
+`--save sram.dat [--slot N]` reads progress from a save (`packages/navigation/src/save-progress`,
+`saveProgress`): small keys held per dungeon, the big keys, and the checks done. Alone it prints them;
+with `--from`/`--to` the route uses them (the keys held instead of assuming every key, and the done
+checks).

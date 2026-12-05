@@ -1,4 +1,5 @@
 /* @layer shared-game @kind logic */
+import { dungeonForScreen } from '@rotp/game-data';
 import type { SimDoor } from '../../types';
 import { ANY_DUNGEON } from '../../dungeon-key-target';
 import { keyAvailable } from '../explorer/key-available';
@@ -11,9 +12,10 @@ import { DOOR_NOUN, DOOR_VERB } from './discover.constants';
 const isLockedKind = (kind: SimDoor['kind']): kind is LockedDoorKind =>
   kind === 'small-key' || kind === 'big-key' || kind === 'bombable';
 
-const canOpen = ({ state, hasBombs }: DiscoverScope, kind: LockedDoorKind): boolean => {
-  if (kind === 'small-key') return keyAvailable(state, ANY_DUNGEON);
-  if (kind === 'big-key') return state.bigKeys.size > 0;
+const canOpen = ({ state, hasBombs, screenId }: DiscoverScope, kind: LockedDoorKind): boolean => {
+  const dungeon = dungeonForScreen(screenId);
+  if (kind === 'small-key') return keyAvailable(state, dungeon ?? ANY_DUNGEON);
+  if (kind === 'big-key') return dungeon === null ? state.bigKeys.size > 0 : state.bigKeys.has(dungeon);
   return hasBombs;
 };
 
