@@ -12,6 +12,7 @@ const GIVE_UP_AFTER_CHUNKS = 15;
 const UNPLANNED_CHUNK_WEIGHT = 5;
 const RETRY_AFTER_CHUNKS = 40;
 const STEERS_PER_UNPLANNED_CHEST = 2;
+const NEW_ROOMS_PATIENCE = 12;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
 
@@ -145,6 +146,8 @@ const createChooser = (brain, mod, call, log) => {
   const backoff = createBackoff();
   const blocked = new Set();
   const steeredFor = new Map();
+  const roomsSeen = new Set();
+  let newRooms = 0;
   let current = null;
   let chunks = 0;
   let idleSaid = false;
@@ -154,6 +157,7 @@ const createChooser = (brain, mod, call, log) => {
     options = candidates(brain, state, backoff.skipped);
     current = goToChest(call, log, options) ?? steer({ brain, call, log, blocked }, options);
     chunks = 0;
+    newRooms = 0;
     if (current) idleSaid = false;
     else if (!idleSaid) log(`[brain] nothing to go for from ${state.from} (${options.length} unopened chests); the bot explores on its own`);
     if (!current) idleSaid = true;
@@ -172,12 +176,26 @@ const createChooser = (brain, mod, call, log) => {
     chunks = 0;
     return true;
   };
+  // While the bot can't plan to the goal it explores; each room it enters for the first time this
+  // run is progress (a key, a door, the way round), so the goal is kept a while longer.
+  const exploring = () => {
+    const where = call('WasmBotWhere');
+    if (roomsSeen.has(where) || newRooms >= NEW_ROOMS_PATIENCE) return false;
+    roomsSeen.add(where);
+    newRooms++;
+    chunks = 0;
+    return true;
+  };
   const settle = () => {
     const status = call('WasmBotGoToActive');
-    if (status === 2 && !current.steering && steerUnplanned()) return false;
+    if (status === 2 && exploring()) return false;
     if (status !== 0) {
-      chunks += status === 1 ? 1 : UNPLANNED_CHUNK_WEIGHT;
+      // In the chest's own room the bot is working on what keeps the chest shut (pots, switches,
+      // enemies), so that counts like progress toward it.
+      const inRoom = current.gameId?.roomId !== undefined && call('WasmBotWhere') === (INDOORS | current.gameId.roomId);
+      chunks += status === 1 || inRoom ? 1 : UNPLANNED_CHUNK_WEIGHT;
       if (chunks < GIVE_UP_AFTER_CHUNKS) return false;
+      if (status === 2 && !current.steering && steerUnplanned()) return false;
       log(`[brain] giving up on ${current.name}`);
       call('WasmBotGoToCancel');
       if (current.steering) blocked.add(current.steering);
