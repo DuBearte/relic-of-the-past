@@ -1453,7 +1453,8 @@ ap_map_record_transition_from(struct ap_node * src_node)
         new_node->tl = XYOP1(dst_xy, & ~7);
         new_node->br = XYOP1(new_node->tl, + 15);
         new_node->type = NODE_TRANSITION;
-        if (ap_tile_attrs[src_node->tile_attr] & TILE_ATTR_LDGE)  {
+        if ((ap_tile_attrs[src_node->tile_attr] & TILE_ATTR_LDGE) || src_node->game_hole != 0) {
+            // A ledge or an overworld hole is one way: Link can't climb back up from where he lands
             new_node->adjacent_direction = 0;
         } else if (src_node->tile_attr == 0x5e || src_node->tile_attr == 0x5f) {
             new_node->adjacent_direction = DIR_U;

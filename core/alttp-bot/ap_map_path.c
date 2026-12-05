@@ -872,6 +872,12 @@ ap_pathfind_global(struct xy start_xy, struct ap_node * destination, bool commit
                 continue;
             if (adj_node->pgsearch.iter == iter + 1)
                 continue;
+            // A ledge's landing strip is only arrived at by jumping off the ledge. It is never a
+            // waypoint to walk to: the strip is long and partly inside the wall under the ledge,
+            // so it looks close to everything along it and Link can't stand on its middle.
+            if (adj_node != destination && adj_node->type == NODE_TRANSITION && adj_node->tile_attr == 0x1C &&
+                adj_node->adjacent_direction == 0 && adj_node->adjacent_node == NULL)
+                continue;
             // Don't 'hop through' transition nodes on the same screen
             if (adj_node->type == NODE_TRANSITION && node->type == NODE_TRANSITION &&
                 node->pgsearch.from != NULL && node->pgsearch.from->screen == node->screen && node->pgsearch.from->type == NODE_TRANSITION)
