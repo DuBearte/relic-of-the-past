@@ -17,6 +17,7 @@ volatile bool save_local_state = false;
 #define AP_HOOK_MIN_CELLS 2     // target at least this many tiles past the hook's first tile
 #define AP_HOOK_MAX_CELLS 14    // and at most this many (the game reaches ~16)
 #define AP_HOOK_COST 512        // extra path cost of a hop over walking the same distance
+#define AP_ENEMY_COST_STEP 100 // path cost per step of closeness to an enemy (7 steps out)
 #define AP_LEDGE_EDGE_COST 4000 // extra cost of standing right above a down-facing ledge (see ap_pathfind_local)
 
 struct ap_hook_failure {
@@ -425,20 +426,28 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             if (ap_sprites[i].type == 0) {
                 continue;
             }
-            if (!XYIN(ap_sprites[i].hitbox_tl, screen->tl, screen->br)) {
-                continue;
-            }
-            if (ap_sprites[i].attrs & SPRITE_ATTR_ENMY && ap_sprites[i].active) {
-                struct xy center = XYOP1(XYOP2(ap_sprites[i].hitbox_tl, -, screen->tl), / 8);
+            // Enemies: costly ground around them, so routes go around (#19). Their hitbox_tl is
+            // zeroed by ap_sprites_update (it is only kept for blocking sprites), so use the
+            // sprite's own box; before this, no enemy ever got a cost.
+            if ((ap_sprites[i].attrs & SPRITE_ATTR_ENMY) && ap_sprites[i].active &&
+                    XYIN(ap_sprites[i].tl, screen->tl, screen->br) &&
+                    !ap_sprite_is_destination(i, destination_tl, destination_br)) {
+                struct xy mid = XY((ap_sprites[i].tl.x + ap_sprites[i].br.x) / 2,
+                                   (ap_sprites[i].tl.y + ap_sprites[i].br.y) / 2);
+                // Link's cell is his top-left; centre the cost on where his body would touch.
+                struct xy center = XYOP1(XYOP2(XYOP2(mid, -, XY(8, 8)), -, screen->tl), / 8);
                 for (int dx = -4; dx <= 4; dx++) {
                     for (int dy = -4; dy <= 4; dy++) {
                         struct xy ds = XYOP2(center, +, XY(dx, dy));
                         if (!XYUNDER(ds, grid)) {
                             continue;
                         }
-                        state[ds.y][ds.x].cost += MAX(0, 7 - (ABS(dx) + ABS(dy))) * 100;
+                        state[ds.y][ds.x].cost += MAX(0, 7 - (ABS(dx) + ABS(dy))) * AP_ENEMY_COST_STEP;
                     }
                 }
+            }
+            if (!XYIN(ap_sprites[i].hitbox_tl, screen->tl, screen->br)) {
+                continue;
             }
             if ((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) &&
                 ap_sprites[i].state != 0x0A && // carried

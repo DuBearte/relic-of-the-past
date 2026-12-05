@@ -129,3 +129,13 @@ void ap_node_islocked_print(struct ap_node * node);
 bool ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_room_tag ** unlock_tag_out);
 void ap_map_export(const char * filename);
 void ap_map_import(const char * filename);
+
+// The walk is towards this enemy (a fight, a kill for a key): it must not push Link away from it
+// (#19). A margin covers enemies that move a little while Link walks over.
+static inline bool
+ap_sprite_is_destination(size_t i, struct xy dst_tl, struct xy dst_br)
+{
+    const int m = 32;
+    return ap_sprites[i].br.x + m >= dst_tl.x && ap_sprites[i].tl.x <= dst_br.x + m &&
+           ap_sprites[i].br.y + m >= dst_tl.y && ap_sprites[i].tl.y <= dst_br.y + m;
+}
