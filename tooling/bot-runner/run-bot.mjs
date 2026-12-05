@@ -120,7 +120,7 @@ const resolveInputs = (opts) => {
 const loadCore = async (opts, log) => {
   const print = (line) => {
     if (opts.out) log.push(line);
-    if (opts.verbose || SUMMARY_LINE.test(line)) console.log(line);
+    if (opts.verbose || (!opts.quiet && SUMMARY_LINE.test(line))) console.log(line);
   };
   const factory = createRequire(import.meta.url)(WASM_JS);
   const mod = await factory({ noInitialRun: true, print, printErr: print });
@@ -220,7 +220,11 @@ const main = async () => {
   if (opts.out) writeOutputs(mod, opts.out, log);
 };
 
-main().then(() => process.exit(0), (e) => {
-  console.error(`run-bot: ${e.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().then(() => process.exit(0), (e) => {
+    console.error(`run-bot: ${e.message}`);
+    process.exit(1);
+  });
+}
+
+export { MEMFS, WASM_JS, defaults, loadCore, resolveInputs, setCheat, stageFiles };

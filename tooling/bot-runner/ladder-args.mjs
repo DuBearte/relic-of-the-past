@@ -1,0 +1,59 @@
+/* @layer tooling-scripts @kind logic */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { defaults } from './run-bot.mjs';
+
+const usage = `pnpm bot:ladder [--frames N] [--from CHECKPOINT] [--cheat NAME=on] [--stall N] [--deaths N] [--out DIR] [--record]
+
+Plays one headless run with the brain on and every cheat off, from a fresh save (or a checkpoint),
+and climbs the ladder in tooling/bot-runner/ladder.data.mjs. Ends with one line:
+  ladder: reached N of M (<last rung>), stopped at <next rung>: <why>
+  --frames N     frame budget (default 300000)
+  --from NAME    start from DATA/bot/checkpoints/NAME.sav (pnpm bot:checkpoints builds them)
+  --cheat X=on   turn a cheat on; the result is reported as a cheat run, never as the headline
+  --stall N      stop after N frames with no new rung and no new check (default 36000)
+  --deaths N     stop after N deaths with no progress in between (default 3)
+  --out DIR      where the stop state, map and log go (default DATA/bot/ladder)
+  --record       append the headline to tooling/bot-runner/ladder-record.txt (fresh save, no cheats only)`;
+
+const VALUE_OPTIONS = {
+  '--frames': (o, v) => { o.frames = Number(v); },
+  '--from': (o, v) => { o.from = v; },
+  '--cheat': (o, v) => { o.cheats.push(v); },
+  '--stall': (o, v) => { o.stall = Number(v); },
+  '--deaths': (o, v) => { o.deaths = Number(v); },
+  '--out': (o, v) => { o.out = v; },
+  '--data': (o, v) => { o.data = v; },
+  '--rom': (o, v) => { o.rom = v; },
+  '--seed': (o, v) => { o.seed = Number(v); },
+};
+
+const readFlags = (argv, opts) => {
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--help' || flag === '-h') { console.log(usage); process.exit(0); }
+    if (flag === '--record') { opts.record = true; continue; }
+    const set = VALUE_OPTIONS[flag];
+    if (set === undefined) throw new Error(`unknown option ${flag} (see --help)`);
+    if (i + 1 >= argv.length) throw new Error(`${flag} needs a value`);
+    set(opts, argv[++i]);
+  }
+};
+
+const validate = (opts) => {
+  if (![opts.frames, opts.stall, opts.deaths, opts.seed].every((n) => Number.isInteger(n) && n >= 0)) throw new Error('--frames, --stall, --deaths and --seed take whole numbers');
+  if (opts.cheats.some((c) => !/^\w+=on$/.test(c))) throw new Error('--cheat takes NAME=on');
+  if (opts.record && (opts.from || opts.cheats.length > 0)) throw new Error('--record is only for the headline run: fresh save, no cheats');
+};
+
+const parseArgs = (argv) => {
+  const opts = { ...defaults(), frames: 300000, stall: 36000, deaths: 3, profile: 'none', map: 'none', stuck: 'none', record: false };
+  readFlags(argv, opts);
+  validate(opts);
+  opts.out ??= join(opts.data, 'bot', 'ladder');
+  if (opts.from) opts.state = join(opts.data, 'bot', 'checkpoints', `${opts.from}.sav`);
+  if (opts.state && !existsSync(opts.state)) throw new Error(`no checkpoint ${opts.state} (build them with pnpm bot:checkpoints)`);
+  return opts;
+};
+
+export { parseArgs };

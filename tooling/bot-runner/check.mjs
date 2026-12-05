@@ -11,6 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RUNNER = join(here, 'run-bot.mjs');
 const WASM = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zelda3.wasm');
 const BOT_SRC = join(here, '..', '..', 'core', 'alttp-bot');
+const LADDER_RECORD = join(here, 'ladder-record.txt');
 const START_FRAMES = 60000;
 const START_EVERY = 10000;
 
@@ -133,6 +134,11 @@ const playRun = async (opts, run) => {
 
 const summary = (r) => (r.got ? METRICS.map(([m]) => `${m} ${r.got[m]}`).join(', ') : '');
 
+const ladderHeadline = () => {
+  const lines = existsSync(LADDER_RECORD) ? readFileSync(LADDER_RECORD, 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#')) : [];
+  return lines.length > 0 ? `ladder headline (recorded ${lines.at(-1)})` : 'ladder headline: none recorded yet (pnpm bot:ladder --record)';
+};
+
 const main = async () => {
   const opts = parseArgs(process.argv.slice(2));
   const stale = staleWasm();
@@ -153,6 +159,7 @@ const main = async () => {
   const count = (s) => results.filter((r) => r.status === s).length;
   console.log(`bot:check: ${count('pass')} passed, ${count('fail')} failed, ${count('new')} without a baseline, ${count('skip')} skipped, ${count('error')} errors, in ${Math.round((Date.now() - began) / 1000)} s`);
   if (opts.update) { updateBaseline(rows, results, runs); console.log(`updated ${BASELINE}`); }
+  console.log(ladderHeadline());
   if (count('error') > 0) process.exit(2);
   process.exit(count('fail') > 0 ? 1 : 0);
 };
