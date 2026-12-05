@@ -126,6 +126,11 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
             return;
         }
         break;
+    case 0x12:
+        // Game over (roadmap 12, #21): tap A until the menu takes its first entry, "save and
+        // continue", so the run carries on from the game's restart point with three hearts.
+        if (frame & 1) JOYPAD_SET(A);
+        return;
     default:
         return;
     }

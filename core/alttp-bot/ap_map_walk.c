@@ -207,6 +207,61 @@ ap_defend(uint16_t * joypad, struct xy link)
     return true;
 }
 
+// Health care (roadmap 12, #21): while Link is hurt, walk straight to a heart or fairy dropped
+// close by before going on. A pickup that can't be reached that way is left alone for a while.
+#define AP_SPRITE_HEART 0xD8
+#define AP_SPRITE_FAIRY 0xE3
+#define AP_PICKUP_PX 80
+#define AP_PICKUP_GIVE_UP_FRAMES 150
+#define AP_PICKUP_IGNORE_FRAMES 900
+
+static uint32_t ap_pickup_ignore_until[N_SPRITES];
+
+static bool
+ap_grab_pickup(uint16_t * joypad, struct xy link)
+{
+    static int chasing = -1;
+    static uint32_t chase_from;
+    if (*ap_ram.health_current >= *ap_ram.health_capacity) {
+        chasing = -1;
+        return false;
+    }
+    int best = -1;
+    uint32_t best_dist = UINT32_MAX;
+    for (int i = 0; i < N_SPRITES; i++) {
+        struct ap_sprite * p = &ap_sprites[i];
+        if (!p->active || (p->type != AP_SPRITE_HEART && p->type != AP_SPRITE_FAIRY)) continue;
+        if (ap_frame < ap_pickup_ignore_until[i]) continue;
+        uint32_t dist = XYL1BOXDIST(link, p->tl, p->br);
+        if (dist <= AP_PICKUP_PX && dist < best_dist) {
+            best_dist = dist;
+            best = i;
+        }
+    }
+    if (best < 0) {
+        chasing = -1;
+        return false;
+    }
+    if (best != chasing) {
+        chasing = best;
+        chase_from = ap_frame;
+        LOG("Picking up sprite #%d (type %#x), %u px away", best, ap_sprites[best].type, best_dist);
+    } else if (ap_frame - chase_from > AP_PICKUP_GIVE_UP_FRAMES) {
+        LOG("Can't reach sprite #%d (type %#x); leaving it", best, ap_sprites[best].type);
+        ap_pickup_ignore_until[best] = ap_frame + AP_PICKUP_IGNORE_FRAMES;
+        chasing = -1;
+        return false;
+    }
+    struct ap_sprite * p = &ap_sprites[best];
+    int dx = (int) ((p->tl.x + p->br.x) / 2) - (int) (link.x + 8);
+    int dy = (int) ((p->tl.y + p->br.y) / 2) - (int) (link.y + 12);
+    ap_joypad_setdir(joypad, 0);
+    if (abs(dx) > 2) *joypad |= dx < 0 ? SNES_MASK(LEFT) : SNES_MASK(RIGHT);
+    if (abs(dy) > 2) *joypad |= dy < 0 ? SNES_MASK(UP) : SNES_MASK(DOWN);
+    JOYPAD_CLEAR(B);
+    return true;
+}
+
 int
 ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
 {
@@ -408,6 +463,10 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
 
     if (AP_DEFEND && !on_stairs && !*ap_ram.carrying_bit7 && (joypad_mask & SNES_MASK(B)) == 0 && ap_defend(joypad, link)) {
         // A fight is not being stuck, and does not use up the walk's time.
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
+    if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0 && ap_grab_pickup(joypad, link)) {
         stationary_link_count = 0;
         return RC_INPR;
     }
