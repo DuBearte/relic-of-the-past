@@ -41,4 +41,8 @@ interface Visit {
   via?: { screen: ScreenId; edge: ScreenEdge; missing: string[] };
 }
 
-export type { Have, KeyPolicy, RouteAnswer, RouteQuery, RouteStep, Visit };
+type EdgeCrossingRun = readonly [number, number, string];
+
+type EdgeCrossingRow = readonly [number, number, 'east' | 'south', readonly EdgeCrossingRun[]];
+
+export type { EdgeCrossingRow, EdgeCrossingRun, Have, KeyPolicy, RouteAnswer, RouteQuery, RouteStep, Visit };
