@@ -28,7 +28,10 @@ Same inputs and the same seed give the same run, frame for frame.
 
 The bot's ROM tables are Japan 1.0 addresses; with another ROM it can stop on an assertion.
 Randomizer chest overrides are not loaded, so the run plays vanilla item placements.
-The run ends by printing one `[bot] cheat` line per cheat with how often it fired.
+The run ends by printing one `[bot] cheat` line per cheat with how often it fired, the run report
+(`[bot] run:` frames, checks collected, rooms and areas seen, damage, deaths, failed goals) and the
+coverage report (`[bot] coverage:` overworld areas, underworld rooms and chests in the map, "x of y"
+against the game's own tables).
 
 ## Save states and replaying a stuck spot
 

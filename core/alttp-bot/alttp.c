@@ -5,6 +5,7 @@
 #include "ap_map.h"
 #include "ap_math.h"
 #include "ap_plan.h"
+#include "ap_report.h"
 #include "ap_req.h"
 #include "ap_snes.h"
 #include "ap_stuck.h"
@@ -20,6 +21,7 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     ap_ancillia_update();
     ap_item_update();
 
+    ap_report_tick();
     // Cheating! Each write is behind its own switch and counted when it changes the byte (ap_cheat.c).
     //*(uint8_t *) (uintptr_t) ap_ram.ignore_sprites = 0xFF;
     ap_cheat_write8(AP_CHEAT_HEALTH, (uint8_t *) (uintptr_t) ap_ram.health_current, *ap_ram.health_capacity);
@@ -38,6 +40,7 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     // TASK_HOOKSHOT) can be tried without finding the item first.
     ap_cheat_write8(AP_CHEAT_HOOKSHOT, (uint8_t *) (uintptr_t) &ap_ram.inventory_base[INVENTORY_HOOKSHOT], 1);
 
+    ap_report_after_cheats();
     ap_req_update();
 
     static bool has_imported = false;

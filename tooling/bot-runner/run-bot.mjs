@@ -15,7 +15,7 @@ const ROM_BANK = 0x8000;
 const MEMFS = { assets: '/zelda3_assets.dat', rom: '/alttp_bot_rom.sfc', map: '/alttp_bot_map.txt', stuck: '/alttp_bot_stuck.txt', states: '/bot_states', start: '/bot_start.sav' };
 const OUT_FILES = { map: 'alttp-bot-map.txt', stuck: 'alttp-bot-stuck-report.txt' };
 const CHUNK = 600;
-const SUMMARY_LINE = /^\[bot\] (cheat|skipped|saved state|loaded state)/;
+const SUMMARY_LINE = /^\[bot\] (cheat|run:|coverage:|skipped|saved state|loaded state)/;
 
 const VALUE_OPTIONS = {
   '--frames': (o, v) => { o.frames = Number(v); },

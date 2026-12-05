@@ -58,7 +58,7 @@ const hookSrcs = [
 
 // The randomizer bot (core/alttp-bot), driven through game-hooks/bot_bridge.c.
 const botSrcs = [
-  'alttp', 'ap_cheat', 'ap_item', 'ap_map', 'ap_plan', 'ap_req', 'ap_snes', 'ap_stuck', 'lb', 'pm', 'pq',
+  'alttp', 'ap_cheat', 'ap_item', 'ap_map', 'ap_plan', 'ap_report', 'ap_req', 'ap_snes', 'ap_stuck', 'lb', 'pm', 'pq',
 ].map((f) => join(bot, `${f}.c`));
 
 const emMain = [

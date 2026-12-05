@@ -214,7 +214,44 @@ static int BotSeedChestItem(uint16_t room, uint8_t slot, int *palace) {
   return BotSeedAlttprId(GameHook_PeekChestOverride(room, slot), palace);
 }
 
+// The game's totals for the bot's coverage report, from the core's own tables: overworld areas from
+// the small/large area table (a large area takes four indexes: its own, +1, +8, +9), the room ids
+// of the room layout table (0x000-0x127; the entries after them are blank padding, and which of the
+// rest are unused is not recorded anywhere, so every id counts), and the chest table (room id, low
+// 15 bits; a chest's slot is its order among that room's entries).
+#define BOT_GAME_ROOMS 0x128
+static int BotGameTotals(struct ap_game_totals *out) {
+  memset(out->area_head, 0xff, sizeof out->area_head);
+  for (int i = 0; i < AP_GAME_AREAS && i < (int)kOverworldMapIsSmall_SIZE; i++) {
+    if (out->area_head[i] != 0xff)
+      continue;
+    out->area_head[i] = (uint8)i;
+    if (!kOverworldMapIsSmall[i]) {
+      static const int kParts[] = { 1, 8, 9 };
+      for (int k = 0; k < 3; k++)
+        if (i + kParts[k] < AP_GAME_AREAS)
+          out->area_head[i + kParts[k]] = (uint8)i;
+    }
+  }
+  memset(out->room_used, 0, sizeof out->room_used);
+  int n_rooms = (int)(kDungeonRoomOffs_SIZE / sizeof(uint16));
+  for (int r = 0; r < n_rooms && r < BOT_GAME_ROOMS; r++)
+    out->room_used[r] = 1;
+  out->n_chests = 0;
+  for (uint32 i = 0; i + 3 <= kDungeonRoomChests_SIZE && out->n_chests < AP_GAME_CHESTS_MAX; i += 3) {
+    uint16 room = WORD(kDungeonRoomChests[i]) & 0x7fff;
+    uint8 slot = 0;
+    for (int k = 0; k < out->n_chests; k++)
+      slot += out->chest_room[k] == room;
+    out->chest_room[out->n_chests] = room;
+    out->chest_slot[out->n_chests] = slot;
+    out->n_chests++;
+  }
+  return 0;
+}
+
 static struct ap_snes9x g_bot_emu = {
+  .game_totals = BotGameTotals,
   .base = BotBase,
   .seed_chest_item = BotSeedChestItem,
   .save = BotSave,
@@ -342,6 +379,7 @@ int WasmBotExportMemory(void) {
   if (!g_bot_initialized || g_bot_frame == 0)
     return 0;
   ap_cheat_print();
+  ap_report_print();
   ap_map_export(AP_MAP_FILE ".tmp");
   ap_stuck_export(AP_STUCK_FILE ".tmp");
   return rename(AP_MAP_FILE ".tmp", AP_MAP_FILE) == 0 && rename(AP_STUCK_FILE ".tmp", AP_STUCK_FILE) == 0 ? 1 : 0;
