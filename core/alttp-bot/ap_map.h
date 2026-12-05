@@ -77,6 +77,7 @@ struct ap_node {
     struct ap_node * adjacent_node;
     struct xy locked_xy; // door is locked if this is 0xFx not 0x82
     bool bomb_tried; // a stuck walk to this bombable door already fell back to bombing it
+    int16_t seed_logged; // seed item id + 1 last logged for this chest (ap_item_seed_value); 0 = none
     struct ap_node * lock_node;
     const struct ap_script * script;
     struct ap_goal * goal;

@@ -99,3 +99,15 @@ void
 ap_item_print_state(void);
 
 
+
+// Seed knowledge, from the host's seed_chest_item (alttp_public.h). ap_item_seed_active is false
+// when the host knows no placements; then the bot plays exactly as without them.
+#define AP_SEED_NEEDED 1
+#define AP_SEED_NEUTRAL 0
+#define AP_SEED_JUNK (-1)
+
+bool
+ap_item_seed_active(void);
+
+int
+ap_item_seed_value(struct ap_node * node);

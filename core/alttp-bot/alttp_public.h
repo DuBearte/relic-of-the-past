@@ -12,6 +12,12 @@ struct ap_snes9x {
     int (*save)(const char * filename);
     int (*load)(const char * filename);
     const char ** info_string_ptr;
+    // Optional (NULL = unknown seed). The current seed's item in chest |slot| (tile - 0x58) of
+    // underworld room |room|, as an alttpr receive id (the ids recv_item_map reads; 0x20 for a
+    // crystal, 0x5A for an item that is not for this player), or -1 when unknown. For a dungeon
+    // item, |palace| gets the dungeon it belongs to (palace index), else -1. Called with room
+    // 0xFFFF it returns >= 0 when the seed's placements are available at all.
+    int (*seed_chest_item)(uint16_t room, uint8_t slot, int * palace);
 };
 
 // in ap_snes.c

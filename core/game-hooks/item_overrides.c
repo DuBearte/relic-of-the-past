@@ -57,6 +57,16 @@ uint8 GameHook_OverrideChestItem(uint16 room_id, int slot, uint8 original_item) 
   return original_item;
 }
 
+int GameHook_PeekChestOverride(int room_id, int slot) {
+  if (!(enhanced_features3 & kFeatures3_ItemOverrides) || g_override_count == 0) return -1;
+  if (room_id < 0) return 1;
+  for (int i = 0; i < g_override_count; i++) {
+    if (g_overrides[i].room_id == (uint16)room_id && g_overrides[i].slot == (uint8)slot)
+      return g_overrides[i].new_item;
+  }
+  return -1;
+}
+
 // No gate test in either export below: they only RECORD the request, exactly like
 // WasmSetHudHidden/WasmSetPauseHidden (emscripten_api.c), where the gate is enforced at the one
 // place the table is APPLIED, GameHook_OverrideChestItem above. Testing enhanced_features3

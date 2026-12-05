@@ -6,6 +6,10 @@
 #define AP_CHEST_MAX_FRAMES 300
 #define AP_PAST_FAIL_PENALTY 3000
 #define AP_PAST_FAIL_MAX_RUNS 3
+// With the seed's placements known (ap_item_seed_active), every goal but a chest holding a needed
+// item is pushed back by AP_SEED_NEEDED_LEAD, and a chest holding junk by AP_SEED_JUNK_PENALTY more.
+#define AP_SEED_NEEDED_LEAD 3000
+#define AP_SEED_JUNK_PENALTY 3000
 #include "ap_item.h"
 #include "ap_map.h"
 #include "ap_snes.h"
@@ -860,6 +864,12 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         return GOAL_SCORE_UNSATISFIABLE;
     }
     */
+
+    if (ap_item_seed_active()) {
+        int seed = goal->type == GOAL_CHEST ? ap_item_seed_value(goal->node) : AP_SEED_NEUTRAL;
+        if (seed != AP_SEED_NEEDED) score += AP_SEED_NEEDED_LEAD;
+        if (seed == AP_SEED_JUNK) score += AP_SEED_JUNK_PENALTY;
+    }
 
     if (goal->node != NULL) {
         //struct xy link = ap_link_xy();

@@ -10,6 +10,11 @@
 // room, tile - 0x58), or |original_item| if no override is set for that slot.
 uint8 GameHook_OverrideChestItem(uint16 room_id, int slot, uint8 original_item);
 
+// Read-only peek at the same table for the bot (bot_bridge.c): the raw grant id armed for
+// chest |slot| of |room_id|, or -1 when none is (or the gate is off). |room_id| < 0 asks
+// whether any chest override is armed at all (1) or not (-1). No side effects.
+int GameHook_PeekChestOverride(int room_id, int slot);
+
 // The escape-passage shelf's light-source ownership requirement: true when the vanilla
 // condition holds, or when chest overrides are armed (a shuffled starting chest cannot
 // guarantee the item, so the requirement is waived, mirroring the reference
