@@ -99,7 +99,8 @@ ap_screen_add_raw_node(struct ap_screen * screen, struct ap_node * new_node)
     switch (new_node->type) {
     case NODE_TRANSITION:
         if (add_explore_goals_global || (screen->info != NULL && screen->info->add_explore_goals)) {
-            if (new_node->adjacent_node == NULL && new_node->adjacent_direction != 0)
+            // A hole is one way down; the bot only drops in when the host asks (ap_plan_goto).
+            if (new_node->adjacent_node == NULL && new_node->adjacent_direction != 0 && new_node->game_hole == 0)
                 new_node->goal = ap_goal_add(GOAL_EXPLORE, new_node);
         }
         break;
@@ -207,6 +208,10 @@ ap_map_set_game_id(const struct ap_screen * screen, struct ap_node * node) {
     node->game_entrance = 0;
     if (!XYINDOORS(screen->tl) && node->type == NODE_TRANSITION && sscanf(node->name, "door 0x%x", &entrance) == 1 && entrance < 0xFF)
         node->game_entrance = (uint8_t) (entrance + 1);
+    unsigned hole;
+    node->game_hole = 0;
+    if (!XYINDOORS(screen->tl) && node->type == NODE_TRANSITION && sscanf(node->name, "hole 0x%x", &hole) == 1 && hole < AP_OW_HOLE_COUNT)
+        node->game_hole = (uint8_t) (hole + 1);
     if ((node->type == NODE_CHEST || node->type == NODE_KEYBLOCK) && node->tile_attr >= 0x58) {
         node->game_index = node->tile_attr - 0x58;
     } else if (node->type == NODE_TRANSITION) {
@@ -931,17 +936,24 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
             new_node_count++;
         }
 
-        /* TODO: work out map16 decoding
-        for (size_t i = 1; i < 0x1C; i++) {
+        // Holes to drop through (the Secret Passage, the pyramid, ...). The table's position is in
+        // 8-pixel columns and 16-pixel rows, counted from 8 rows below the area's top-left (the app's
+        // overworld-entrances flood reads it the same way). Like a door, the node is the tile below
+        // the hole and the crossing is a step up into it.
+        for (size_t i = 0; i < AP_OW_HOLE_COUNT; i++) {
             if (ap_ram.over_hle_areas[i] != *ap_ram.map_area)
                 continue;
-            new_node = ap_node_append(map_node);
-            node_count++;
-            new_node->tl = ap_map16_to_xy(tl, ap_ram.over_hle_map16s[i]);
+            uint16_t pos = ap_ram.over_hle_map16s[i];
+            new_node->tl = XY(tl.x + (pos & 0x7E) * 8, tl.y + (((pos >> 7) & 0x3F) + AP_OW_HOLE_ROW_OFFSET) * 16 + 16);
             new_node->br = XYOP1(new_node->tl, + 15);
-            snprintf(new_node->name, sizeof new_node->name, "hole 0x%02x", ap_ram.over_hle_ids[i]);
+            new_node->type = NODE_TRANSITION;
+            new_node->tile_attr = ap_map_attr_from_ram(XY(new_node->tl.x, new_node->tl.y - 16));
+            new_node->adjacent_direction = DIR_U;
+            snprintf(new_node->name, sizeof new_node->name, "hole 0x%02zx", i);
+            LOG("Hole %zu (entrance %#x) at " PRIXY ", attr %#x", i, ap_ram.over_hle_ids[i], new_node->tl.x, new_node->tl.y - 16, new_node->tile_attr);
+            ap_screen_commit_node(screen, &new_node);
+            new_node_count++;
         }
-        */
     }
     if (XYONUPPER(tl)) {
         // Inside on upper level, look for non-diagonal ledges
