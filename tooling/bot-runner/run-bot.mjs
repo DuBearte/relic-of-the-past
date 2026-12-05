@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { startBrain } from './brain.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WASM_JS = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zelda3.js');
@@ -41,6 +42,7 @@ const VALUE_OPTIONS = {
 const FLAG_OPTIONS = {
   '--verbose': (o) => { o.verbose = true; },
   '--no-prebuild': (o) => { o.prebuild = false; },
+  '--brain': (o) => { o.brain = true; },
 };
 
 const defaults = () => ({ prebuild: true, frames: 10000, seed: 1, saveEvery: 0, stuckStates: 8, data: join(homedir(), '.config', 'relic-of-the-past', 'Data'), profile: 'rando', cheats: [], verbose: false });
@@ -169,9 +171,10 @@ const nextStop = (done, frames, saveEvery) => {
   return Math.min(CHUNK, frames - done, toSave);
 };
 
-const playFrames = (call, opts) => {
+const playFrames = (call, opts, chooser) => {
   const start = performance.now();
   for (let done = 0; done < opts.frames;) {
+    chooser?.tick();
     done += call('WasmBotRunFrames', nextStop(done, opts.frames, opts.saveEvery));
     if (opts.saveEvery > 0 && done % opts.saveEvery === 0) call('WasmBotSaveState', `frame-${String(done).padStart(8, '0')}`);
   }
@@ -179,6 +182,7 @@ const playFrames = (call, opts) => {
 };
 
 const GOTO_AFTER_FRAMES = 2;
+
 
 const goThenPlay = (call, opts) => {
   const first = Math.min(GOTO_AFTER_FRAMES, opts.frames);
@@ -208,7 +212,9 @@ const main = async () => {
   console.log(`rom ${inputs.rom}\nsave ${inputs.sram ?? '(fresh)'}\nmap ${inputs.map ?? '(empty)'}\nseed ${opts.seed}, ${opts.frames} frames`);
   startBot(mod, call, opts, inputs);
   console.log(`[bot] start: ${mod.ccall('WasmBotStartLine', 'string', [], [])}`);
-  const secs = opts.goto ? goThenPlay(call, opts) : playFrames(call, opts);
+  const brain = opts.brain ? await startBrain({ root: join(here, '..', '..'), mod, call, opts, log, framesFirst: GOTO_AFTER_FRAMES }) : undefined;
+  const secs = opts.goto ? goThenPlay(call, opts) : playFrames(call, opts, brain?.chooser);
+  await brain?.close();
   call('WasmBotExportMemory');
   console.log(`played ${opts.frames} frames (bot ticked ${call('WasmBotFrame')}) in ${secs.toFixed(1)} s, ${Math.round(opts.frames / Math.max(secs, 1e-3))} frames/s`);
   if (opts.out) writeOutputs(mod, opts.out, log);

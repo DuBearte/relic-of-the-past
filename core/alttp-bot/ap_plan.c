@@ -40,6 +40,9 @@ struct ap_goal * ap_goal_list = &_ap_goal_list;
 static struct ap_goal * ap_active_goal = NULL;
 // The goal the host asked for (ap_plan_goto): taken ahead of the rest while it can be scored.
 static struct ap_goal * ap_forced_goal = NULL;
+// With a host planner (roadmap item 9) the bot does not pick checks itself: its own chest, NPC and
+// item goals wait, and only exploring, pickups and scripts remain as its fallback.
+bool ap_plan_host_picks_checks = false;
 static struct ap_task _ap_task_list = {.next = &_ap_task_list, .prev = &_ap_task_list};
 struct ap_task * ap_task_list = &_ap_task_list;
 static bool ap_new_goals = true;
@@ -172,6 +175,9 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node)
         if (node->tile_attr == 0x55) {
             ap_req_require(&goal->req, 0, REQUIREMENT_GLOVES_1);
         }
+        // Doors the bot would otherwise walk into without what they need. Kept while exploring is the
+        // bot's own fallback (roadmap item 9: to go once explore goals take requirements from the
+        // dataset's connections instead).
         if (strcmp(node->name, "door 0x24") == 0) {
             // Castle door to Agahnim
             ap_req_require(&goal->req, 0, REQUIREMENT_MASTER_SWORD);
@@ -1068,6 +1074,10 @@ ap_goal_fail(struct ap_goal * goal)
     goal->attempts++;
     if (goal->attempts > 3) {
         LOG(TERM_BOLD("Permafailing goal: ") TERM_RED(TERM_BOLD(PRIGOAL)), PRIGOALF(goal));
+        if (goal == ap_forced_goal) {
+            LOGB("Gave up on the requested node: " PRIGOAL, PRIGOALF(goal));
+            ap_forced_goal = NULL;
+        }
         LL_EXTRACT(goal);
         LL_PUSH(&_ap_goal_dropped, goal);
         //ap_graph_extract(&goal->graph);
@@ -1096,6 +1106,10 @@ retry_new_goal:;
             continue;
         }
         if (score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) {
+            continue;
+        }
+        if (ap_plan_host_picks_checks && goal != ap_forced_goal &&
+                (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM)) {
             continue;
         }
         assert(score >= 0);
@@ -1433,17 +1447,50 @@ struct goto_search {
     uint16_t room;
     uint8_t index;
     uint8_t type;
+    int near;                 // with a transition: the map coordinate along its edge to be closest to (-1 = any)
     struct ap_node * found;
 };
 
+static int
+along_edge(const struct ap_node * node) {
+    struct xy mid = XYMID(node->tl, node->br);
+    return (node->adjacent_direction == DIR_U || node->adjacent_direction == DIR_D) ? mid.x : mid.y;
+}
+
+// A transition that leads somewhere unknown beats one that is mapped; then, given |near|, the
+// closest along its edge.
+static bool
+goto_better(const struct goto_search * q, const struct ap_node * node) {
+    if (q->found == NULL) return true;
+    bool found_open = q->found->adjacent_node == NULL, node_open = node->adjacent_node == NULL;
+    if (found_open != node_open) return node_open;
+    if (q->near < 0) return false;
+    return abs(along_edge(node) - q->near) < abs(along_edge(q->found) - q->near);
+}
+
 // Several nodes can share game ids (a room's door and stairs both face up); a transition that does
 // not lead anywhere known yet is preferred, since walking to it finds something new.
+// An overworld area index lies on a screen when the screen covers that area's 0x200 px square (a
+// large area's screen covers four indexes).
+static bool
+goto_room_matches(const struct ap_screen * screen, const struct ap_node * node, uint16_t room) {
+    if (!(room & AP_GAME_ROOM_OW) || XYINDOORS(screen->tl)) return node->game_room == room;
+    uint16_t area = room & 0x7F;
+    struct xy at = XY((area & 7) * 0x200 + 0x100, ((area >> 3) & 7) * 0x200 + 0x100 + (area >= 0x40 ? 0x1000 : 0));
+    return XYIN(at, screen->tl, screen->br);
+}
+
 static void
 goto_find(const struct ap_screen * screen, void * ctx) {
     struct goto_search * q = ctx;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
-        if (node->game_room != q->room || node->game_index != q->index || node->type != q->type) continue;
-        if (q->found == NULL || (q->found->adjacent_node != NULL && node->adjacent_node == NULL)) q->found = node;
+        if (!goto_room_matches(screen, node, q->room)) continue;
+        if (q->type == AP_GOTO_ENTRANCE) {
+            if (node->game_entrance != q->index + 1) continue;
+        } else if (node->game_index != q->index || node->type != q->type) {
+            continue;
+        }
+        if (goto_better(q, node)) q->found = node;
     }
 }
 
@@ -1452,7 +1499,12 @@ goto_find(const struct ap_screen * screen, void * ctx) {
 // checks this way (roadmap item 9). Returns 0, or -1 when the map has no such node.
 int
 ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
-    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type };
+    return ap_plan_goto_near(game_room, game_index, node_type, -1);
+}
+
+int
+ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near) {
+    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type, .near = near };
     ap_map_for_each_screen(goto_find, &q);
     if (q.found == NULL) {
         LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
@@ -1471,4 +1523,30 @@ ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
     ap_manual_mode = false;
     LOGB("Going to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
     return 0;
+}
+
+// Whether a node the host asked for (ap_plan_goto) is still being worked on.
+bool
+ap_plan_goto_active(void) {
+    return ap_forced_goal != NULL;
+}
+
+// Whether the bot is working on the node asked for (it is the active goal) rather than passing it
+// over because it can't plan a way there now.
+bool
+ap_plan_goto_working(void) {
+    return ap_forced_goal != NULL && ap_active_goal == ap_forced_goal;
+}
+
+// Stop working on the node asked for with ap_plan_goto (the host gave up on it).
+void
+ap_plan_goto_cancel(void) {
+    if (ap_forced_goal == NULL) return;
+    LOGB("Host gave up on " PRIGOAL, PRIGOALF(ap_forced_goal));
+    ap_forced_goal = NULL;
+    struct ap_task * task;
+    while ((task = LL_PEEK(ap_task_list)) != NULL)
+        free(LL_POP(ap_task_list));
+    ap_active_goal = NULL;
+    ap_new_goals = true;
 }
