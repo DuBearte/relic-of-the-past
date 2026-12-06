@@ -449,12 +449,14 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             if (!XYIN(ap_sprites[i].hitbox_tl, screen->tl, screen->br)) {
                 continue;
             }
+            // State 0 is an empty slot: the sprite is gone (Zelda once she follows Link), and
+            // its last position must not stay a wall.
             if ((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) &&
+                ap_sprites[i].state != 0x00 &&
                 ap_sprites[i].state != 0x0A && // carried
                 ap_sprites[i].state != 0x06) { // thrown
                 assert_bp(ap_sprites[i].state == 0x08 || 
-                        ap_sprites[i].state == 0x09 || 
-                        ap_sprites[i].state == 0x00);
+                        ap_sprites[i].state == 0x09);
                 //volatile struct xy center = XYOP1(XYOP2(ap_sprites[i].hitbox_tl, -, screen->tl), / 8);
                 //assert_bp(i != 11);
                 struct xy hb_tl = XYOP2(ap_sprites[i].hitbox_tl, -, screen->tl);
