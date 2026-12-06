@@ -25,4 +25,4 @@ eastern         checkpoint:eastern-palace       15000   2f0e4d44ef  0       8   
 eastern-boss    checkpoint:eastern-palace-boss  8000    a24c6229ad  2       5      1      18      0       1
 sanctuary-kak   checkpoint:sanctuary            30000   a7358f623e  7       16     23     14      0       3
 eastern-checks  checkpoint:eastern-palace       30000   2f0e4d44ef  6       15     24     19      0       2
-hyrule-castle   checkpoint:hyrule-castle        30000   1d28c8ce52  6       14     1      19      0       4
+hyrule-castle   checkpoint:hyrule-castle        30000   1d28c8ce52  6       14     1      18      0       3
