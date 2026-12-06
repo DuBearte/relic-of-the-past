@@ -128,14 +128,19 @@ Upstream zelda3's `saves/ref` holds 13 chapter snapshots of a whole playthrough 
 Put them in `DATA/bot/ref-playthrough/` (never commit them: they are save states). `pnpm bot:ref-replay`
 replays chapters 1 to 13 headless, one after another (`--to N` stops early), and writes
 `trace-NN.txt` per chapter next to them: every room / area change (from, to, where Link left and
-entered, frames spent), and every inventory, room-flag and overworld-flag change. Upstream's snapshot
+entered, frames spent, and how the game moved him: door, stairs, hole, entrance, exit, edge, warp-tile,
+mirror, flute, whirlpool, respawn or story-warp, read from the game's module and submodule), and every inventory, room-flag and overworld-flag change. Upstream's snapshot
 layout does not load in this core (its PPU block differs), so chapter 1 starts from a reset and each
 later one goes on from the previous replay's end, taking only WRAM and SRAM from its base snapshot;
 the end of each chapter is compared with the file's own end state ("in sync" or "DESYNC").
+For the glitch review, a `JUMP` line marks a one-frame position jump of more than 24 px while Link has
+control (straight drops off overworld ledges are left out); the console shows the count per chapter.
 It also rewrites `ref-playthrough-moves.txt` (committed, ids only): every distinct move of the game.
 `bot:audit-routes` reads it: a room link the core does not show but the playthrough walked is
 `proven-by-replay`, and a move with no exitable connection in the data is `replay-missing`
-(`replay-world-warp` for mirror and portal moves between the worlds).
+(`replay-world-warp` for mirror and portal moves between the worlds). A move the data has, but only
+with a kind that does not fit how the game made it (say stairs where Link fell through a hole), is
+`replay-wrong-kind`.
 ### Whole-game survey (`pnpm bot:survey`, #140)
 
 Plays `bot:ladder --from` every checkpoint in `checkpoints.data.mjs` (brain on, cheats off, 120,000 frames
