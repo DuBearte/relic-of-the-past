@@ -67,6 +67,8 @@ extern bool ap_map_prebuild_enabled;
 int ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type);
 // The same, picking among matching transitions the one closest to map coordinate |near| along its edge
 int ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near);
+// in ap_plan.c: ap_plan_goto_near for a way out of an underworld room toward room |to_room| (-1 = not given)
+int ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near, int to_room);
 // in ap_plan.c: the host picks every check (ap_plan_goto); the bot's own check goals wait
 extern bool ap_plan_host_picks_checks;
 // in ap_plan.c: stop working on the node asked for with ap_plan_goto

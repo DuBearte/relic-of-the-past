@@ -101,6 +101,8 @@ struct ap_node {
     uint8_t game_entrance;
     // For an overworld hole: its index in the game's fall-hole table + 1 (0 = not a hole).
     uint8_t game_hole;
+    // For a staircase to another room: that room + 1, from the room's header (0 = not known).
+    uint16_t game_to_room;
 
     enum ap_node_type {
 #define X(type) CONCAT(NODE_, type),

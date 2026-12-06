@@ -240,7 +240,11 @@ inventory and done checks through the tracker. Which checks are in logic comes f
 `computePlacementAvailability()` on the vanilla placement (`buildNormalPlacement()`), with small and big
 keys counted as held because the bot opens key doors itself. Candidates are ranked by sphere (from the
 same sweep as the ladder, `placement-spheres.mjs`), then by route length over the dataset (`findRoute`)
-from Link's room or area, and the bot is sent to the first chest it has mapped (`WasmBotGoTo`). The bot's own
+from Link's room or area, and the bot is sent to the first chest it has mapped (`WasmBotGoTo`). A chest it has
+not mapped is steered toward one route step at a time: the room or area to leave, the way the next one
+lies on the grid, and for underworld rooms the next room itself (`WasmBotGoToward`). The bot then takes
+the door or staircase it knows leads there (a staircase's room comes from the room header), whatever way
+it faces, and never one it knows leads somewhere else. The bot's own
 chest, NPC and item goals wait (`WasmBotSetHostPicksChecks`); it only explores on its own when the
 brain has nothing. The gifted hammer, gloves, lamp and hookshot and the seed read-ahead are off
 (turn one back on with `--cheat NAME=on`). Lines starting `[brain]` show each choice.

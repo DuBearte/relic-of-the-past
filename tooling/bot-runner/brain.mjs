@@ -88,7 +88,7 @@ const steerToward = (brain, call, answer, blocked) => {
   for (let i = answer.steps.length - 1; i >= 0; i--) {
     const hop = crossingOf(brain, answer.steps[i], screens[i], next[i]);
     if (hop === undefined || blocked.has(`${screens[i]}:${hop.label}`)) continue;
-    if (call('WasmBotGoToNear', screens[i], hop.index, hop.type, hop.near) === 1) return { room: screens[i], label: hop.label };
+    if (call('WasmBotGoToward', screens[i], hop.index, hop.type, hop.near, hop.toRoom ?? -1) === 1) return { room: screens[i], label: hop.label };
   }
   return null;
 };

@@ -461,6 +461,13 @@ int WasmBotGoToNear(int room, int index, int node_type, int near) {
   return g_bot_initialized && ap_plan_goto_near((uint16_t)room, (uint8_t)index, (uint8_t)node_type, near) == 0 ? 1 : 0;
 }
 
+// WasmBotGoToNear for a way out of an underworld room, given the room to reach (-1 = not given): a
+// door or staircase known to lead there is picked whatever way it faces.
+EMSCRIPTEN_KEEPALIVE
+int WasmBotGoToward(int room, int index, int node_type, int near, int to_room) {
+  return g_bot_initialized && ap_plan_goto_toward((uint16_t)room, (uint8_t)index, (uint8_t)node_type, near, to_room) == 0 ? 1 : 0;
+}
+
 // Stop working on the node asked for with WasmBotGoTo.
 EMSCRIPTEN_KEEPALIVE
 void WasmBotGoToCancel(void) { ap_plan_goto_cancel(); }

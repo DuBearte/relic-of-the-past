@@ -194,6 +194,25 @@ ap_screen_add_raw_node(struct ap_screen * screen, struct ap_node * new_node)
 
 }
 
+// The room a spiral staircase leads to, + 1 (0 = not found). The game reads it the same way
+// (Dungeon_HandleStaircase... in dungeon.c): the tile under the stair tile Link stands on is
+// 0x30-0x37, and its low two bits pick one of the room header's four staircase destinations.
+// The room header in game memory must be the staircase's own room (true while the room is mapped).
+static uint16_t
+stairs_to_room(struct xy tl, struct xy br) {
+    for (int dy = 8; dy <= 40; dy += 8) {
+        for (int x = tl.x; x <= br.x; x += 8) {
+            struct xy below = XY(x, br.y - 7 + dy), above = XY(x, tl.y - dy);
+            uint8_t attr = ap_map_attr_from_ram(below);
+            if ((attr & 0xF8) != 0x30) attr = ap_map_attr_from_ram(above);
+            if ((attr & 0xF8) != 0x30) continue;
+            uint16_t room = (*ap_ram.dungeon_room & 0xFF00) | ap_ram.dngn_travel_dests[(attr & 3) + 1];
+            return room + 1;
+        }
+    }
+    return 0;
+}
+
 // The game's ids for a node: indoors its room and (for chests and key blocks) its slot or (for
 // transitions) its direction; outdoors its overworld area (0x200 px squares, dark world 0x1000 lower).
 void
@@ -265,6 +284,7 @@ ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
         node->tl = new_node->tl;
         node->br = new_node->br;
         node->overlay_index = new_node->overlay_index;
+        if (new_node->game_to_room != 0) node->game_to_room = new_node->game_to_room;
         if (!XYEQ(new_node->locked_xy, XY(0, 0))) {
             node->locked_xy = new_node->locked_xy; 
         }
@@ -1096,6 +1116,7 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                 }
             }
             new_node->tile_attr = attr;
+            new_node->game_to_room = 0;
             const char * attr_name = ap_tile_attr_name(attr);
             if (ap_tile_attrs[attr] & TILE_ATTR_STRS) {
                 if (attr == 0x5e || attr == 0x5f) {
@@ -1136,6 +1157,7 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                 if (attr == 0x5e || attr == 0x5f) {
                     new_node->adjacent_direction = DIR_U;
                     new_node->door_type = 0x80 | (attr & 0x1);
+                    new_node->game_to_room = stairs_to_room(new_node->tl, new_node->br);
                 } else {
                     // Look for adjacent seals
                     struct xy adjs[4] = {

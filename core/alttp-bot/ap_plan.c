@@ -1523,8 +1523,10 @@ struct goto_search {
     uint8_t index;
     uint8_t type;
     int near;                 // with a transition: the map coordinate along its edge to be closest to (-1 = any)
+    int to_room;              // with a transition out of an underworld room: the room to reach (-1 = not given)
     struct ap_node * found;
     bool found_reachable;
+    bool found_leads;         // the found node is known to lead to to_room
 };
 
 static int
@@ -1536,8 +1538,10 @@ along_edge(const struct ap_node * node) {
 // A transition that leads somewhere unknown beats one that is mapped; then, given |near|, the
 // closest along its edge.
 static bool
-goto_better(const struct goto_search * q, const struct ap_node * node, bool reachable) {
+goto_better(const struct goto_search * q, const struct ap_node * node, bool reachable, bool leads) {
     if (q->found == NULL) return true;
+    // A node known to lead to the room asked for beats one that only faces the right way.
+    if (q->found_leads != leads) return leads;
     // A node Link can walk to beats one he cannot (the same exit on a floor he is not on).
     if (q->found_reachable != reachable) return reachable;
     bool found_open = q->found->adjacent_node == NULL, node_open = node->adjacent_node == NULL;
@@ -1558,6 +1562,15 @@ goto_room_matches(const struct ap_screen * screen, const struct ap_node * node, 
     return XYIN(at, screen->tl, screen->br);
 }
 
+// The underworld room a transition is known to lead to: where its far side is, or for a staircase
+// not yet taken the room header's destination. -1 when not known.
+static int
+goto_leads_to(const struct ap_node * node) {
+    if (node->adjacent_node != NULL && node->adjacent_direction != 0) return node->adjacent_node->game_room;
+    if (node->game_to_room != 0) return node->game_to_room - 1;
+    return -1;
+}
+
 static void
 goto_find(const struct ap_screen * screen, void * ctx) {
     struct goto_search * q = ctx;
@@ -1567,13 +1580,23 @@ goto_find(const struct ap_screen * screen, void * ctx) {
             if (node->game_entrance != q->index + 1) continue;
         } else if (q->type == AP_GOTO_HOLE) {
             if (node->game_hole != q->index + 1) continue;
-        } else if (node->game_index != q->index || node->type != q->type) {
+        } else if (node->type != q->type) {
             continue;
         }
+        bool leads = false;
+        if (q->type == NODE_TRANSITION && q->to_room >= 0 && XYINDOORS(screen->tl)) {
+            int to = goto_leads_to(node);
+            leads = to == q->to_room;
+            // A door or staircase known to lead somewhere else (another part of this room, the
+            // overworld, a third room) is not the way to the room asked for, whatever way it faces
+            if (to >= 0 && !leads) continue;
+        }
+        if (!leads && q->type != AP_GOTO_ENTRANCE && q->type != AP_GOTO_HOLE && node->game_index != q->index) continue;
         bool reachable = ap_pathfind_node(node, false, INT_MAX / 2) >= 0;
-        if (goto_better(q, node, reachable)) {
+        if (goto_better(q, node, reachable, leads)) {
             q->found = node;
             q->found_reachable = reachable;
+            q->found_leads = leads;
         }
     }
 }
@@ -1588,7 +1611,15 @@ ap_plan_goto(uint16_t game_room, uint8_t game_index, uint8_t node_type) {
 
 int
 ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near) {
-    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type, .near = near };
+    return ap_plan_goto_toward(game_room, game_index, node_type, near, -1);
+}
+
+// ap_plan_goto_near for a way out of an underworld room, given the room to reach: a door or
+// staircase known to lead there wins whatever way it faces (a staircase to the room on the left
+// faces up), and one known to lead anywhere else is never picked.
+int
+ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near, int to_room) {
+    struct goto_search q = { .room = game_room, .index = game_index, .type = node_type, .near = near, .to_room = to_room };
     ap_map_for_each_screen(goto_find, &q);
     if (q.found == NULL) {
         LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
@@ -1608,7 +1639,8 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
     ap_active_goal = NULL;
     ap_new_goals = true;
     ap_manual_mode = false;
-    LOGB("Going to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
+    LOGB("Going to %s on %s (game room %#x index %u%s)", q.found->name, q.found->screen->name, game_room, game_index,
+        q.found_leads ? ", leads to the room asked for" : "");
     return 0;
 }
 
