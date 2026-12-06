@@ -1,13 +1,7 @@
 #include "ap_map_internal.h"
+#include "ap_blocks.h"
 
 static const struct ap_script ap_scripts[] = {
-    {
-        .start_tl = XY(0x9af8, 0x21c0),
-        .start_item = -1,
-        .sequence = "^^<^v>>^<^",
-        .type = SCRIPT_SEQUENCE,
-        .name = "Dam Chest Block Puzzle",
-    },
     {
         .start_tl = XY(0xaaf0, 0x2340),
         .start_item = INVENTORY_BOMBS,
@@ -17,6 +11,13 @@ static const struct ap_script ap_scripts[] = {
     },
     // Kill rooms, key carriers and bosses are no longer listed here: ap_map_add_kill_nodes_to_screen
     // makes their goals from what is in the room (roadmap 15, #24).
+    {
+        .start_tl = XY(0x0058, 0x0681),
+        .start_item = -1,
+        .sequence = "DDDDDD",
+        .type = SCRIPT_SEQUENCE,
+        .name = "Jump into Kak well",
+    },
     {
         .start_tl = XY(0x4190, 0x0958),
         .start_item = -1,
@@ -30,13 +31,6 @@ static const struct ap_script ap_scripts[] = {
         .sequence = "UB><",
         .type = SCRIPT_SEQUENCE,
         .name = "AgTower open curtain",
-    },
-    {
-        .start_tl = XY(0x0058, 0x0681),
-        .start_item = -1,
-        .sequence = "DDDDDD",
-        .type = SCRIPT_SEQUENCE,
-        .name = "Jump into Kak well",
     },
     /* Need to bring old man to "door 0x30"
     {
@@ -519,6 +513,11 @@ ap_update_map_screen(bool force)
         ap_map_add_sprite_nodes_to_screen(screen);
     }
     last_map_index = index;
+
+    // Once per visit to a screen: a block puzzle between Link and something he can't reach yet.
+    static const struct ap_screen * blocks_planned_for = NULL;
+    if (blocks_planned_for != screen && ap_blocks_plan(screen))
+        blocks_planned_for = screen;
 
     ap_map_screen_update_distances(screen);
 
@@ -1358,6 +1357,13 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                         }
                     }
                     assert_bp(found_dir == 0 || dir_opp[found_dir] == new_node->adjacent_direction);
+                    // A warp door: walking off the west or east edge on these tiles leads to the room
+                    // header's warp destination (slot 3 west, 4 east), not to the room beside it
+                    // (dungeon.c). Hyrule Castle's side rooms 0x50/0x52 to room 0x01, for one (#57).
+                    if ((attr & 0xCF) == 0x89 && (new_node->adjacent_direction == DIR_L || new_node->adjacent_direction == DIR_R)) {
+                        uint8_t slot = new_node->adjacent_direction == DIR_L ? 3 : 4;
+                        new_node->game_to_room = ((*ap_ram.dungeon_room & 0xFF00) | ap_ram.dngn_travel_dests[slot]) + 1;
+                    }
 
                     size_t door_idx;
                     for (door_idx = 0; door_idx < 16; door_idx++) {

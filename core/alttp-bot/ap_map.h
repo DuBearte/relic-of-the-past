@@ -168,6 +168,7 @@ struct ap_script {
         SCRIPT_PULL,        // pull a lever: stand below it, hold A and down
     } type;
     char name[32];
+    bool spent;   // a block puzzle script that has run (ap_blocks.c): its targets may be tried again
 };
 
 // The throne room's mantle (ap_map_nodes.c)
