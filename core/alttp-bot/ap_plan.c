@@ -6,6 +6,7 @@
 #define AP_CHEST_MAX_FRAMES 300
 #define AP_PAST_FAIL_PENALTY 3000
 #define AP_KILL_PATH_RETRY_FRAMES 60
+#define AP_MANTLE_PUSH_TURNS 900   // the slide takes about 290 frames of pushing
 // How long a boss-room fight waits for a boss (or heart container) to show up (roadmap 15, #24).
 #define AP_BOSS_WAIT_FRAMES 600 // a fight keeps trying to path to its enemy this long
 #define AP_PAST_FAIL_MAX_RUNS 3
@@ -65,12 +66,31 @@ goal_is_follower(const struct ap_goal * goal) {
     return goal->type == GOAL_NPC && goal->node != NULL && goal->node->sprite_type == 0x76;
 }
 
+static bool
+goal_is_push(const struct ap_goal * goal) {
+    return goal->type == GOAL_SCRIPT && goal->node != NULL && goal->node->script->type == SCRIPT_PUSH;
+}
+
 // A check the host picks (ap_plan_host_picks_checks): the bot leaves it alone until it is asked for.
 // Fetching a follower is not a check, so the host never asks for it and the bot does it itself.
 static bool
 goal_waits_for_host(const struct ap_goal * goal) {
     return ap_plan_host_picks_checks && goal != ap_forced_goal && !goal_is_follower(goal) &&
         (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM);
+}
+
+// Make a node's goal again after it was completed. One that is still listed, or was given up on,
+// is left as it is.
+void
+ap_goal_renew(enum ap_goal_type type, struct ap_node * node)
+{
+    for (struct ap_goal * goal = _ap_goal_dropped.next; goal != &_ap_goal_dropped; goal = goal->next) {
+        if (goal->type == type && goal->node == node)
+            return;
+    }
+    struct ap_goal * goal = ap_goal_add(type, node);
+    if (goal != NULL)
+        LOGB("Goal made again: " PRIGOAL, PRIGOALF(goal));
 }
 
 void
@@ -81,9 +101,9 @@ ap_print_goals(bool no_limit)
     fprintf(f, "Goal list: (current index=%#x)\n", XYMAPSCREEN(ap_link_xy()));
     int max_score = GOAL_SCORE_GT_LIMIT;
     for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
-        // A follower to fetch is never cut off by a nearer goal's score: she is fetched first when
+        // A follower to fetch (or a mantle to push with her) is never cut off by a nearer goal's score: she is fetched first when
         // Link is in her room (ap_goal_evaluate), however the other goals score.
-        int score = ap_goal_score(goal, goal_is_follower(goal) ? GOAL_SCORE_GT_LIMIT : max_score);
+        int score = ap_goal_score(goal, goal_is_follower(goal) || goal_is_push(goal) ? GOAL_SCORE_GT_LIMIT : max_score);
         goal->last_score = score;
         char score_str[16];
         if (score == GOAL_SCORE_COMPLETE) {
@@ -251,6 +271,7 @@ ap_print_task(const struct ap_task * task)
     case TASK_SCRIPT_SEQUENCE:
     case TASK_SCRIPT_KILLALL:
     case TASK_SCRIPT_KILLDROPS:
+    case TASK_SCRIPT_PUSH:
         if (task->node != NULL) {
             buf += sprintf(buf, " [script=%s start_tl=" PRIXYV "]", task->node->script->name, PRIXYVF(task->node->script->start_tl));
         }
@@ -865,6 +886,28 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (rc != RC_INPR) return rc;
         }
         break;
+    case TASK_SCRIPT_PUSH:;
+        // Link stands left of the mantle: hold right until the game has slid it all the way. It
+        // moves only while he walks straight into it at full speed, so nothing else is pressed.
+        int mantle = ap_mantle_to_push();
+        if (mantle < 0) {
+            LOGB("Mantle pushed aside");
+            return RC_DONE;
+        }
+        if (!ap_mantle_can_be_pushed()) {
+            LOGB("The mantle does not move: Zelda is not following or the lamp is missing");
+            return RC_FAIL;
+        }
+        if (task->state == 0) {
+            task->timeout = AP_MANTLE_PUSH_TURNS;
+            task->state = 1;
+        }
+        if (task->timeout % 60 == 0) {
+            LOGB("Pushing the mantle: counter %#x, mantle " PRIXY " x " PRIXY ", Link " PRIXY, ap_ram.sprite_g[mantle],
+                 PRIXYF(ap_sprites[mantle].tl), PRIXYF(ap_sprites[mantle].br), PRIXYF(ap_link_xy()));
+        }
+        JOYPAD_SET(RIGHT);
+        break;
     case TASK_SCRIPT_KILLALL:
     case TASK_SCRIPT_KILLDROPS:
         if (*ap_ram.inventory_sword == 0) {
@@ -1086,6 +1129,9 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         if (goal_is_follower(goal) && (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2)) return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_SCRIPT:
+        // A mantle to push: done once it stands aside, and nothing to do in the room without it.
+        if (goal_is_push(goal) && goal->node->screen->dungeon_room == screen->dungeon_room && ap_mantle_to_push() < 0)
+            return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_EXPLORE:
         //if (goal->node->screen->name[0] != 'H') {
@@ -1228,6 +1274,10 @@ retry_new_goal:;
                 && goal->node->screen == link_screen) {
             follower_here = goal;
         }
+        if (goal_is_push(goal) && ap_mantle_can_be_pushed() && link_screen != NULL
+                && goal->node->screen->dungeon_room == link_screen->dungeon_room) {
+            follower_here = goal;
+        }
         if (score < min_score) {
             min_score = score;
             min_goal = goal;
@@ -1279,7 +1329,8 @@ retry_new_goal:;
         }
     }
     // A follower waiting in the room Link stands in is fetched before the host's next request:
-    // the request would walk him out, and nothing brings him back for her.
+    // the request would walk him out, and nothing brings him back for her. The same goes for a
+    // mantle he can push with her: the way on is behind it.
     if (follower_here != NULL) min_goal = follower_here;
     ap_active_goal = min_goal;
     if (min_goal == NULL && _ap_goal_dropped.next != &_ap_goal_dropped
@@ -1295,6 +1346,18 @@ retry_new_goal:;
         }
         LOGB("No goals left; retrying %d dropped goals (round %d of %d)", n, ap_goal_retry_round, AP_GOAL_RETRY_ROUNDS);
         ap_new_goals = true;
+        return;
+    }
+    if (min_goal == NULL && ap_plan_host_picks_checks) {
+        // The host steers: stay awake between its requests. Manual mode would stop the map from
+        // updating, and a goal that only shows once Link stands in a room (a key carrier to
+        // kill) would never be made.
+        static uint64_t said_at = 0;
+        if (said_at == 0 || ap_frame - said_at >= 600) {
+            said_at = ap_frame;
+            LOGB("No goals available; waiting for the host's next request");
+        }
+        ap_new_goals = false;
         return;
     }
     if (min_goal == NULL) {
@@ -1410,6 +1473,7 @@ retry_new_goal:;
         case SCRIPT_SEQUENCE: task->type = TASK_SCRIPT_SEQUENCE; break;
         case SCRIPT_KILLALL: task->type = TASK_SCRIPT_KILLALL; break;
         case SCRIPT_KILLDROPS: task->type = TASK_SCRIPT_KILLDROPS; break;
+        case SCRIPT_PUSH: task->type = TASK_SCRIPT_PUSH; break;
         default: assert(0);
         }
         snprintf(task->name, sizeof task->name, "script");
@@ -1694,6 +1758,27 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
     return ap_plan_goto_toward(game_room, game_index, node_type, near, -1);
 }
 
+// The nearest crossing Link can walk to that lands him on `screen`, or NULL (also when he already
+// stands on it).
+static struct ap_node *
+goto_way_onto(struct ap_screen * screen) {
+    if (screen == NULL || screen == ap_update_map_screen(false))
+        return NULL;
+    struct ap_node * best = NULL;
+    int best_distance = INT_MAX;
+    for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+        struct ap_node * from = node->adjacent_node;
+        if (node->type != NODE_TRANSITION || from == NULL || from->screen == screen)
+            continue;
+        int distance = ap_pathfind_node(from, false, INT_MAX);
+        if (distance >= 0 && distance < best_distance) {
+            best = from;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
 // ap_plan_goto_near for a way out of an underworld room, given the room to reach: a door or
 // staircase known to lead there wins whatever way it faces (a staircase to the room on the left
 // faces up), and one known to lead anywhere else is never picked.
@@ -1715,7 +1800,14 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
         }
         if (ap_pathfind_node(q.found, false, INT_MAX) < 0) {
             LOGB("No way yet to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
-            return -1;
+            // Go and stand on its screen instead when Link is not there yet: what shuts the way
+            // (a key carrier to kill, a mantle to push) only shows once he is.
+            struct ap_node * way_in = goto_way_onto(q.found->screen);
+            if (way_in == NULL)
+                return -1;
+            LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
+            q.found = way_in;
+            q.found_leads = false;
         }
     }
     enum ap_goal_type type = GOAL_EXPLORE;

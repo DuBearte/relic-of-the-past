@@ -7,6 +7,10 @@ import { UNROUTED_COST, affordable, gameRoomOf, goToTarget, targetChecks } from 
 import { loadRandomizer, sphereIndex, sweepSpheres } from './placement-spheres.mjs';
 
 const TRACKER_QUERIES = 1024;
+// The brain reads the story from game memory (rupees, follower, progress), which the core only
+// hands out with the developer tools on. Without them a replay under `pnpm bot:run --brain`
+// read nothing and took Zelda for delivered.
+const DEVELOPER_TOOLS = 0x40000000;
 const INDOORS = 0x10000;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
 
@@ -60,11 +64,15 @@ const story = (mod, call) => {
   return { escorting, delivered: wram === 0 || mod.HEAPU8[wram + PROGRESS] >= ZELDA_DELIVERED, closed: mantleMoved ? [] : MANTLE_CONNECTIONS };
 };
 
-// The opening: the Sanctuary is where Zelda is taken, so it is no target before she follows
-// Link, and the only one while she does.
+// The opening: the Sanctuary is where Zelda is taken, so it is no target before she follows Link.
+// While she does it comes first. The only other targets then are checks in the room Link stands
+// in (the sewer's key chest, beside the locked door): anything further would walk her round the
+// castle for a chest.
 const SANCTUARY_CHECK = 'check-107';
 
-const fitsTheStory = (state, check) => state.delivered || state.escorting === (check.id === SANCTUARY_CHECK);
+const fitsTheStory = (state, check) => state.delivered || state.escorting || check.id !== SANCTUARY_CHECK;
+
+const escortOrder = (a, b) => (b.check.id === SANCTUARY_CHECK) - (a.check.id === SANCTUARY_CHECK) || a.cost - b.cost;
 
 const rupeesOf = (mod, call) => {
   const wram = call('WasmProbeWramPtr');
@@ -93,7 +101,8 @@ const candidates = (brain, state, skipped) => {
     .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state) && fitsTheStory(state, c))
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state, c) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
-    .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
+    .filter((c) => !state.escorting || c.check.id === SANCTUARY_CHECK || c.cost === 0)
+    .sort(state.escorting ? escortOrder : (a, b) => a.sphere - b.sphere || a.cost - b.cost);
 };
 
 const gameIdOf = (brain, step) => {
@@ -129,6 +138,7 @@ const steer = ({ brain, call, log, blocked }, options) => {
 
 const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
   const brain = await loadBrain(root);
+  call('WasmSetGateWord', 0, call('WasmGetGateWord', 0) | DEVELOPER_TOOLS);
   call('WasmSetGateWord', 3, call('WasmGetGateWord', 3) | TRACKER_QUERIES);
   for (const cheat of FREE_HOOKS) if (!cheatsOn.has(cheat)) call('WasmBotSetCheat', cheat, 0);
   call('WasmBotSetHostPicksChecks', 1);
