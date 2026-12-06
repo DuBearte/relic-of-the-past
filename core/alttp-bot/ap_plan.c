@@ -362,6 +362,7 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
 // The killall the bot adds before walking into an anti-fairy ring; only it skips the sprites the
 // game ignores for a clear (a room script's killall keeps its old targets).
 #define AP_RING_KILLALL "killall (anti-fairy ring)"
+#define AP_BY_ANTIFAIRY_PX 28
 
 // The game's own test for a clear room (Sprite_CheckIfRoomIsClear) skips sprites with bit 0x40 of
 // their flags (0x0F60, kept in ap_ram.sprite_hitbox_idx): anti-fairies, for one.
@@ -978,10 +979,17 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 if (task->type == TASK_SCRIPT_KILLALL && strcmp(task->name, AP_RING_KILLALL) == 0 && !ap_sprite_counts_for_clear(i))
                     continue; // e.g. anti-fairies: the sword can't kill them, and the room is clear without
+                // One beside an anti-fairy is taken only when no other is left: the sword can't
+                // stop the anti-fairy, and the walk to that enemy goes through it.
+                bool by_antifairy = false;
+                for (size_t j = 0; j < 16 && !by_antifairy; j++)
+                    by_antifairy = ap_sprites[j].active && ap_sprites[j].type == 0x82
+                        && XYL1DIST(ap_sprites[i].tl, ap_sprites[j].tl) <= AP_BY_ANTIFAIRY_PX;
+                if (by_antifairy && target != (size_t)-1) continue;
                 target = i;
-                LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
-                break;
+                if (!by_antifairy) break;
             }
+            if (target != (size_t)-1) LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
             if (target == (size_t)-1 && task->type == TASK_SCRIPT_KILLALL && XYINDOORS(screen->tl)
                     && ap_room_is_boss_room(screen) && !ap_room_boss_beaten(screen)
                     && task->state < AP_BOSS_WAIT_FRAMES / 2) {
