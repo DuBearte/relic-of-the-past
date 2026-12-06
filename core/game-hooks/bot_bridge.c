@@ -22,6 +22,14 @@
 #include "src/load_gfx.h"
 #include "dungeon_item_ids.h"
 
+#ifdef BOT_LAYOUT_PAD
+// Determinism run (#54): an unused global that moves every later address. Kept alive by the export.
+uint8 g_bot_layout_pad[BOT_LAYOUT_PAD];
+EMSCRIPTEN_KEEPALIVE
+extern uint8 g_bot_layout_pad_path[];
+int WasmBotLayoutPad(void) { return (int)sizeof(g_bot_layout_pad) + g_bot_layout_pad[0] + g_bot_layout_pad_path[0]; }
+#endif
+
 static uint8 *g_bot_rom;
 static uint32 g_bot_rom_size;
 static bool g_bot_enabled;

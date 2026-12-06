@@ -1,6 +1,6 @@
 /* @layer tooling-scripts @kind logic */
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { defaults } from './run-bot.mjs';
 
 const usage = `pnpm bot:ladder [--frames N] [--from CHECKPOINT] [--cheat NAME=on] [--stall N] [--deaths N] [--out DIR] [--record]
@@ -26,6 +26,7 @@ const VALUE_OPTIONS = {
   '--data': (o, v) => { o.data = v; },
   '--rom': (o, v) => { o.rom = v; },
   '--seed': (o, v) => { o.seed = Number(v); },
+  '--wasm': (o, v) => { o.wasm = resolve(v); },
 };
 
 const readFlags = (argv, opts) => {

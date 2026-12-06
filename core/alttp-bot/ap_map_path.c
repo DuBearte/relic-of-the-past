@@ -1,4 +1,10 @@
 #include "ap_map_internal.h"
+#include <inttypes.h>
+
+#ifdef BOT_LAYOUT_PAD
+// Determinism run (#54): shift this file's statics (the pathfinder's buffers) as well.
+uint8_t g_bot_layout_pad_path[BOT_LAYOUT_PAD / 2 + 24];
+#endif
 
 volatile bool save_local_state = false;
 
@@ -703,10 +709,10 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             }
         }
     }
-    if (commit) LOG("A* timed out, min heuristic: %lu", min_heuristic);
+    if (commit) LOG("A* timed out, min heuristic: %" PRIu64, (uint64_t) min_heuristic);
     return -1;
 search_failed:
-    if (commit) LOG("A* failed, min heuristic: %lu", min_heuristic);
+    if (commit) LOG("A* failed, min heuristic: %" PRIu64, (uint64_t) min_heuristic);
     return -1;
 search_done:;
     //if (commit) LOG("A* done in %zu steps, pq size = %zu", r, pq_size(pq));
@@ -917,7 +923,7 @@ search_done:
     size_t count = 0;
     while (next != NULL) {
         assert(next->pgsearch.iter == iter + 1);
-        LOG("    %zu: %s %ld", count, next->name, next->pgsearch.distance);
+        LOG("    %zu: %s %" PRIu64, count, next->name, (uint64_t) next->pgsearch.distance);
         next = next->pgsearch.from;
         count++;
     }
