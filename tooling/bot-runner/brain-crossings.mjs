@@ -45,6 +45,11 @@ const doorOrHole = ({ entranceId: entrance, holeIndex: hole } = {}) => {
 const crossingOf = (brain, step, from, to) => {
   const ownCrossing = from !== undefined && (from & GAME_ROOM_OW) !== 0 ? doorOrHole(step.gameId) : undefined;
   if (ownCrossing) return ownCrossing;
+  // Out of an underworld room onto the overworld (a dungeon's or cave's way out): the door known to
+  // lead to that area, whatever way it faces; unknown yet, one facing down, as most ways out do.
+  if (from !== undefined && to !== undefined && (from & GAME_ROOM_OW) === 0 && (to & GAME_ROOM_OW) !== 0) {
+    return { index: DIR.D, type: NODE_TRANSITION, near: -1, toRoom: to, label: `out to ${(to & 0x7f).toString(16)}` };
+  }
   const dir = dirBetween(from, to);
   if (dir === undefined) return undefined;
   const near = (from & GAME_ROOM_OW) !== 0 ? crossingNear(brain, from, to, dir) : -1;

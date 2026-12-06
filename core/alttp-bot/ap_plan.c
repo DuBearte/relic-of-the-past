@@ -1888,7 +1888,13 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         bool leads = false;
         if (q->type == NODE_TRANSITION && q->to_room >= 0 && XYINDOORS(screen->tl)) {
             int to = goto_leads_to(node);
-            leads = to == q->to_room;
+            // A way out to the overworld (to_room is AP_GAME_ROOM_OW | area): its far side lies on
+            // that area, which a large area's screen shares with three other indexes.
+            const struct ap_node * far = node->adjacent_node;
+            if ((q->to_room & AP_GAME_ROOM_OW) && far != NULL && !XYINDOORS(far->screen->tl))
+                leads = goto_room_matches(far->screen, far, (uint16_t) q->to_room);
+            else
+                leads = to == q->to_room;
             // A door or staircase known to lead somewhere else (another part of this room, the
             // overworld, a third room) is not the way to the room asked for, whatever way it faces
             if (to >= 0 && !leads) continue;
