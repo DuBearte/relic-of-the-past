@@ -11,6 +11,30 @@
 #include "ap_stuck.h"
 
 
+// The barrier over the door to Agahnim's Tower (sprite 0x40) hurts Link when he walks into it,
+// and only the Master Sword cuts it. Standing just below it with the Master Sword, face up and
+// swing (#155). Without it the walk keeps failing, which is right: the tower needs it (or the cape).
+static bool
+ap_slash_barrier(uint16_t * joypad)
+{
+    if (*ap_ram.inventory_sword < 2)
+        return false;
+    struct xy link = ap_link_xy();
+    for (size_t i = 0; i < 16; i++) {
+        const struct ap_sprite * b = &ap_sprites[i];
+        if (b->type != 0x40 || !b->active)
+            continue;
+        if (link.x + 16 < b->tl.x || link.x > b->br.x + 16)
+            continue;
+        if (link.y < b->tl.y || link.y > b->br.y + 40)
+            continue;
+        JOYPAD_SET(UP);
+        JOYPAD_MASH(B, 0x08);
+        return true;
+    }
+    return false;
+}
+
 void
 ap_tick(uint32_t frame, uint16_t * joypad) {
     assert_bp(frame == 0 || frame == ap_frame + 1);
@@ -169,6 +193,8 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     } else if (*ap_ram.link_state != LINK_STATE_GROUND
             && *ap_ram.link_state != LINK_STATE_FALLING_HOLE) {
         INFO("Link state: %#x", *ap_ram.link_state);
+    } else if (ap_slash_barrier(joypad)) {
+        INFO("Slashing the barrier to Agahnim's Tower");
     } else {
         if (!JOYPAD_TEST(Y) && !ap_unstick_tick(joypad)) {
             ap_plan_evaluate(joypad);
