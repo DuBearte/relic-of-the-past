@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defaults } from './run-bot.mjs';
 
-const usage = `pnpm bot:ladder [--frames N] [--from CHECKPOINT] [--cheat NAME=on] [--stall N] [--deaths N] [--out DIR] [--record]
+const usage = `pnpm bot:ladder [--frames N] [--from CHECKPOINT] [--cheat NAME=on] [--stall N] [--deaths N] [--out DIR] [--video FILE|auto] [--record]
 
 Plays one headless run with the brain on and every cheat off, from a fresh save (or a checkpoint),
 and climbs the ladder in tooling/bot-runner/ladder.data.mjs. Ends with one line:
@@ -14,6 +14,8 @@ and climbs the ladder in tooling/bot-runner/ladder.data.mjs. Ends with one line:
   --stall N      stop after N frames with no new rung and no new check (default 36000)
   --deaths N     stop after N deaths with no progress in between (default 3)
   --out DIR      where the stop state, map and log go (default DATA/bot/ladder)
+  --video FILE   save the run as an mp4 (FILE, or auto: DATA/bot/videos/ladder-<from>-<time>.mp4); needs ffmpeg
+  --video-every N  keep one frame in N (1 to 60, default 30: 15x speed at 30 fps)
   --record       append the headline to tooling/bot-runner/ladder-record.txt (fresh save, no cheats only)`;
 
 const VALUE_OPTIONS = {
@@ -27,6 +29,8 @@ const VALUE_OPTIONS = {
   '--rom': (o, v) => { o.rom = v; },
   '--seed': (o, v) => { o.seed = Number(v); },
   '--wasm': (o, v) => { o.wasm = resolve(v); },
+  '--video': (o, v) => { o.video = v; },
+  '--video-every': (o, v) => { o.videoEvery = Number(v); },
 };
 
 const readFlags = (argv, opts) => {
@@ -43,12 +47,13 @@ const readFlags = (argv, opts) => {
 
 const validate = (opts) => {
   if (![opts.frames, opts.stall, opts.deaths, opts.seed].every((n) => Number.isInteger(n) && n >= 0)) throw new Error('--frames, --stall, --deaths and --seed take whole numbers');
+  if (!Number.isInteger(opts.videoEvery) || opts.videoEvery < 1 || opts.videoEvery > 60) throw new Error('--video-every takes a whole number from 1 to 60');
   if (opts.cheats.some((c) => !/^\w+=on$/.test(c))) throw new Error('--cheat takes NAME=on');
   if (opts.record && (opts.from || opts.cheats.length > 0)) throw new Error('--record is only for the headline run: fresh save, no cheats');
 };
 
 const parseArgs = (argv) => {
-  const opts = { ...defaults(), frames: 300000, stall: 36000, deaths: 3, profile: 'none', map: 'none', stuck: 'none', record: false };
+  const opts = { ...defaults(), frames: 300000, stall: 36000, deaths: 3, profile: 'none', map: 'none', stuck: 'none', record: false, videoEvery: 30 };
   readFlags(argv, opts);
   validate(opts);
   opts.out ??= join(opts.data, 'bot', 'ladder');
