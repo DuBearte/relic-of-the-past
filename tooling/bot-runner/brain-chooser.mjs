@@ -125,7 +125,10 @@ const stillWorking = (ctx, me, status) => {
     me.roomChunks++;
     return true;
   }
-  me.chunks += status === 1 || inChestRoom(ctx, me) ? 1 : UNPLANNED_CHUNK_WEIGHT;
+  // Indoors after an indoor chest the bot has no way to yet, it is exploring the dungeon for
+  // that way (the Eastern Palace Big Key room, #139): that counts as work, not as wandering.
+  const indoors = me.current.gameId?.roomId !== undefined && (ctx.call('WasmBotWhere') & INDOORS) !== 0;
+  me.chunks += status === 1 || indoors ? 1 : UNPLANNED_CHUNK_WEIGHT;
   if (me.chunks < GIVE_UP_AFTER_CHUNKS) return true;
   return status === PASSED_OVER && !me.current.steering && steerUnplanned(ctx, me);
 };
