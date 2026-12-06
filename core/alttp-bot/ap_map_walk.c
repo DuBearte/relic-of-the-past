@@ -97,6 +97,26 @@ ap_pot_for_eyegore(void)
     ap_pot_for_eyegore_until = ap_frame + AP_THROW_WITHIN_FRAMES;
 }
 
+// A green Eyegore with its eye shut is not struck (see ap_enemy_to_strike); touching it costs a
+// heart, so with one this close Link takes a step straight away from it before walking on.
+#define AP_EYEGORE_KEEP_PX 14
+static bool
+ap_step_off_eyegore(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        const struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_EYEGORE || e->ai_state == AP_EYEGORE_OPEN) continue;
+        if (XYL1BOXDIST(link, e->tl, e->br) > AP_EYEGORE_KEEP_PX) continue;
+        int dx = (e->tl.x + e->br.x) / 2 - (link.x + 8);
+        int dy = (e->tl.y + e->br.y) / 2 - (link.y + 8);
+        if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
+        else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
+        JOYPAD_CLEAR(B);
+        return true;
+    }
+    return false;
+}
+
 static bool
 ap_throw_at_eyegore(uint16_t * joypad, struct xy link)
 {
@@ -142,6 +162,8 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        // A green Eyegore with its eye shut takes no damage: striking it only costs time and a heart.
+        if (ap_sprites[i].type == AP_SPRITE_EYEGORE && ap_sprites[i].ai_state != AP_EYEGORE_OPEN) continue;
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
@@ -553,7 +575,7 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
-    if (!on_stairs && ap_throw_at_eyegore(joypad, link)) {
+    if (!on_stairs && (ap_throw_at_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
         stationary_link_count = 0;
         return RC_INPR;
     }
