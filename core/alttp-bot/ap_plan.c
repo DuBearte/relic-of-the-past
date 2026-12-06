@@ -1319,6 +1319,18 @@ ap_goal_complete(struct ap_goal * goal)
         ap_active_goal = NULL;
 }
 
+// The boss's prize (pendant or crystal) warps Link out of the palace while he walks to the last
+// drop (#139). A walk from the boss room that ends outdoors can only be that warp (any other way
+// out is several rooms long, and the walk fails as soon as Link leaves the room): the pickup is
+// done, not failed or stuck.
+static bool
+ap_prize_warped(const struct ap_goal * goal)
+{
+    return goal != NULL && goal->type == GOAL_PICKUP && goal->node != NULL
+        && !*ap_ram.in_building && *ap_ram.module_index != 0x07
+        && ap_room_is_boss_room(goal->node->screen);
+}
+
 static void
 ap_goal_fail(struct ap_goal * goal)
 {
@@ -1744,6 +1756,11 @@ ap_plan_evaluate(uint16_t * joypad)
             LOG("task failed: " TERM_RED(PRITASK), PRITASKF(task));
             if (ap_try_bomb_through(task))
                 break;
+            if (ap_prize_warped(ap_active_goal)) {
+                LOGB("The boss's prize took Link out of the palace: " PRIGOAL, PRIGOALF(ap_active_goal));
+                ap_goal_complete(ap_active_goal);
+                break;
+            }
             ap_stuck_record(ap_active_goal, task);
             ap_goal_fail(ap_active_goal);
             break;
