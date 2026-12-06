@@ -283,6 +283,8 @@ ap_map_record_transition_from(struct ap_node * src_node);
 bool
 ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_room_tag **  unlock_tag_out);
 
+bool ap_room_switch_per_door(uint16_t dungeon_room);
+
 void
 ap_node_islocked_print(struct ap_node * node);
 

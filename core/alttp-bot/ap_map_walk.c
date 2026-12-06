@@ -472,6 +472,15 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
     if (ap_target_timeout <= 0) {
         //INFO("L:" PRIXY "; " PRIXY " timeout", PRIXYF(link), PRIXYF(ap_targets[0].tl));
         LOG("L:" PRIXY "; " PRIXY " timeout", PRIXYF(link), PRIXYF(ap_targets[0].tl));
+        // Out of time one step short of someone to talk to (Sahasrahla stands on his own spot):
+        // that is as near as Link gets, and near enough to talk.
+        for (uint8_t i = 0; i < 16 && !ap_target_scripted; i++) {
+            if (ap_sprites[i].active && (ap_sprites[i].attrs & SPRITE_ATTR_TALK) && XYIN(ap_target_dst_tl, ap_sprites[i].tl, ap_sprites[i].br)
+                    && XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= 16) {
+                ap_target_count = 0;
+                return RC_DONE;
+            }
+        }
         ap_stuck_note_walk(link, ap_targets[0].tl);
         ap_target_count = 0;
         return RC_FAIL;

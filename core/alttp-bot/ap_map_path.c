@@ -497,6 +497,12 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                     ap_sprite_is_destination(i, destination_tl, destination_br)) {
                 continue;
             }
+            // The same for anyone Link walks up to and talks to (Sahasrahla, for the boots), but
+            // only on the walk to that very sprite: the pots behind him are not a reason to walk into him.
+            if ((ap_sprites[i].attrs & SPRITE_ATTR_TALK) && XYIN(destination_tl, ap_sprites[i].tl, ap_sprites[i].br) &&
+                    XYIN(destination_br, ap_sprites[i].tl, ap_sprites[i].br)) {
+                continue;
+            }
             if ((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) &&
                 ap_sprites[i].state != 0x00 &&
                 ap_sprites[i].state != 0x0A && // carried

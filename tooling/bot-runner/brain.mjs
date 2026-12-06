@@ -113,12 +113,17 @@ const dungeonAt = (brain, from) => {
   return m ? dungeonOfRoom.get(Number(m[1])) : undefined;
 };
 
+const CLOSE_STEPS = 2;
+
 const candidates = (brain, state, skipped) => {
   const open = availableChecks(brain, state);
   // Inside a dungeon, its own checks come first, whatever their sphere: finish the dungeon (its
   // big chest, then its boss) before walking out for an earlier sphere's chest elsewhere (#139).
   const here = dungeonAt(brain, state.from);
   const away = (c) => (here !== undefined && c.check.dungeonId === here ? 0 : 1);
+  // A check a step or two away comes before an earlier sphere's elsewhere: with the pendant, Link
+  // stood outside Sahasrahla's hut and walked to Kakariko for chests he then gave up on (#175).
+  const close = (c) => (c.cost <= CLOSE_STEPS ? 0 : 1);
   // A ladder started from a checkpoint skips checks of earlier spheres, but not inside a dungeon
   // that still has a check at or past that sphere: the Desert Palace's Big Chest (sphere 7) needs
   // its Big Key Chest (an earlier sphere), so without it the brain tried the Big Chest alone,
@@ -130,7 +135,7 @@ const candidates = (brain, state, skipped) => {
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state, c) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .filter((c) => !state.escorting || c.check.id === SANCTUARY_CHECK || c.cost === 0)
-    .sort(state.escorting ? escortOrder : (a, b) => away(a) - away(b) || a.sphere - b.sphere || a.cost - b.cost);
+    .sort(state.escorting ? escortOrder : (a, b) => away(a) - away(b) || close(a) - close(b) || a.sphere - b.sphere || a.cost - b.cost);
 };
 
 const gameIdOf = (brain, step) => {

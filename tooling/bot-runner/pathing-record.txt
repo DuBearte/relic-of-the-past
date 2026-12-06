@@ -1,0 +1,2 @@
+2026-12-06  reached 6 of 40 (Eastern Palace pendant), stopped at boots: no progress for 36000 frames in area 3c, Link at 840,e7c; goal kept failing: Floodgate Chest (gave up 2 times)
+2026-12-06  reached 7 of 40 (boots), stopped at book: no progress for 36000 frames in area 3b, Link at 792,f3d; goal kept failing: Bottle Merchant (gave up 2 times)

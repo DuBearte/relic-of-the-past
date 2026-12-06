@@ -1663,6 +1663,14 @@ ap_map_record_transition_from(struct ap_node * src_node)
     return 0;
 }
 
+// Rooms whose trap doors each have a toggle switch in front of them (any switch toggles all of
+// them): PoD room 0x4a.
+bool
+ap_room_switch_per_door(uint16_t dungeon_room)
+{
+    return dungeon_room == 0x4a;
+}
+
 void
 ap_node_islocked_print(struct ap_node * node) {
     bool unlockable;
@@ -1728,19 +1736,13 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
                     *unlockable_out = *ap_ram.inventory_bombs > 0; // no bombs, no way through (#22)
                 }
 
+                // The door tile's attribute is 0xF0 | door slot, and the game keeps the slot's
+                // opened bit at kUpperBitmasks[attr & 7] in dung_door_opened (zelda3 dungeon.c,
+                // door open animation). The old table had 0xF1 and 0xF2 swapped, so in PoD room
+                // 0x4b bombing wall 0xF2 made wall 0xF1 look open and the bot walked into it.
                 uint16_t bit = 0;
-                switch (node->tile_attr) {
-                case 0xF0: bit = 0x8000; break; // checked
-                case 0xF1: bit = 0x2000; break; // guess
-                case 0xF2: bit = 0x4000; break; // guess
-                case 0xF3: bit = 0x8000; break; // guess
-                case 0xF5: bit = 0x8000; break; // guess
-                case 0xF6: bit = 0x4000; break; // guess
-                case 0xF7: bit = 0x2000; break; // guess
-                case 0xF8: bit = 0x8000; break; // contradictory; maybe 0x1000?
-                case 0xF9: bit = 0x8000; break; // total guess
-                case 0xFA: bit = 0x8000; break; // total guess
-                }
+                if (node->tile_attr >= 0xF0)
+                    bit = 0x8000 >> (node->tile_attr & 7);
                 assert_bp(bit != 0);
                 if (bit != 0) {
                     uint16_t state = ap_ram.sram_room_state[node->screen->dungeon_room];
@@ -1754,14 +1756,28 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
         }
 
         if (node->lock_node == NULL) {
-            // Just-in-time assign switch unlock nodes
+            // Just-in-time assign switch unlock nodes: the first-listed one, or in a room where
+            // each trap door has its own toggle switch, the one nearest the door. In PoD room 0x4a
+            // walking from the first-listed switch to the far door crosses the other switch and
+            // shuts the doors again. (Limited to that room: elsewhere, e.g. in the Eastern Palace,
+            // the other choice changes the walk and costs the ladder its pendant.)
+            bool nearest = ap_room_switch_per_door(node->screen->dungeon_room);
+            int best = -1;
             for (struct ap_node * sw_node = node->screen->node_list->next; sw_node != node->screen->node_list; sw_node = sw_node->next) {
                 if (sw_node->type == NODE_SWITCH) {
-                    LOGB("Assigning switch %s to unlock door %s", sw_node->name, node->name);
-                    node->lock_node = sw_node;
-                    break;
+                    if (!nearest) {
+                        node->lock_node = sw_node;
+                        break;
+                    }
+                    int d = ABS((int) sw_node->tl.x - (int) node->tl.x) + ABS((int) sw_node->tl.y - (int) node->tl.y);
+                    if (best < 0 || d < best) {
+                        best = d;
+                        node->lock_node = sw_node;
+                    }
                 }
             }
+            if (node->lock_node != NULL)
+                LOGB("Assigning switch %s to unlock door %s", node->lock_node->name, node->name);
         }
         if (unlock_tag != NULL) {
             switch (unlock_tag->action) {

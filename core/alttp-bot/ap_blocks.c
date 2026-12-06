@@ -14,6 +14,7 @@ struct blocks_search {
     struct xy origin;         // top-left of cell (0, 0); the lattice blocks sit on
     int w, h;
     bool floor[GRID_MAX][GRID_MAX];
+    bool pit[GRID_MAX][GRID_MAX];  // a block pushed here falls and is gone (PushBlock_CheckForPit)
     int n;
     int home[BLOCKS_MAX];     // cell index of each unpushed block
     const struct ap_node * targets[16];
@@ -43,14 +44,27 @@ cell_floor(const struct blocks_search * q, struct xy tl) {
     return true;
 }
 
-// Where block |b| is in configuration |config| (base-5 digits: 0 home, 1-4 pushed that way).
+static bool
+cell_pit(const struct blocks_search * q, struct xy tl) {
+    for (int dy = 0; dy < 16; dy += 8) {
+        for (int dx = 0; dx < 16; dx += 8) {
+            struct xy p = XY(tl.x + dx, tl.y + dy);
+            if (!XYIN(p, q->screen->tl, q->screen->br) || ap_map_attr(p) != 0x20) return false;
+        }
+    }
+    return true;
+}
+
+// Where block |b| is in configuration |config| (base-5 digits: 0 home, 1-4 pushed that way); -1
+// once it was pushed into a pit.
 static int
 block_cell(const struct blocks_search * q, int config, int b) {
     for (int i = 0; i < b; i++) config /= 5;
     int dir = config % 5;
     int cell = q->home[b];
     if (dir == 0) return cell;
-    return cell + step_dx[dir] + step_dy[dir] * q->w;
+    cell += step_dx[dir] + step_dy[dir] * q->w;
+    return q->pit[cell / q->w][cell % q->w] ? -1 : cell;
 }
 
 static int
@@ -136,18 +150,15 @@ search(struct blocks_search * q, int start, int * from, uint8_t * move) {
             int next = link + step_dx[dir] + step_dy[dir] * q->w;
             int next_config = config;
             int b = block_at(q, config, next);
-            // The game pushes a block the way Link last moved: he must walk into it, so he either
-            // got here moving that way or can step back and walk in again (add_script).
-            if (b >= 0 && (from[state] < 0 || move[state] % 4 != dir % 4) && !(in_grid(q, link, back_dir[dir]) &&
-                    open_cell(q, config, link + step_dx[back_dir[dir]] + step_dy[back_dir[dir]] * q->w))) {
-                continue;
-            }
+            // The game pushes a block the way Link last moved: he walks into it when he can, either
+            // getting here moving that way or stepping back and walking in again (fill_script). With
+            // no room to step back (room 0x3a: a wall behind him) he turns and leans on it.
             if (b >= 0) {
                 int digit = config;
                 for (int i = 0; i < b; i++) digit /= 5;
                 if (digit % 5 != 0 || !in_grid(q, next, dir)) continue;
                 int dest = next + step_dx[dir] + step_dy[dir] * q->w;
-                if (!open_cell(q, config, dest)) continue;
+                if (!open_cell(q, config, dest) && !(q->pit[dest / q->w][dest % q->w] && block_at(q, config, dest) < 0)) continue;
                 int scale = 1;
                 for (int i = 0; i < b; i++) scale *= 5;
                 next_config = config + dir * scale;
@@ -165,15 +176,14 @@ search(struct blocks_search * q, int start, int * from, uint8_t * move) {
     return goal;
 }
 
-// Chests, switches and unexplored doors on the screen that Link can't walk to past the blocks.
+// Chests, switches and doors on the screen that Link can't walk to past the blocks.
 static bool
 collect_targets(struct blocks_search * q, struct ap_screen * screen, int start) {
     static bool seen[GRID_MAX * GRID_MAX];
     walk_reach(q, start, seen);
     q->n_targets = 0;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
-        bool wanted = node->type == NODE_CHEST || node->type == NODE_SWITCH ||
-            (node->type == NODE_TRANSITION && node->adjacent_node == NULL);
+        bool wanted = node->type == NODE_CHEST || node->type == NODE_SWITCH || node->type == NODE_TRANSITION;
         if (!wanted || q->n_targets >= (int) ARRAYLEN(q->targets)) continue;
         bool reached = false;
         for (int cell = 0; cell < q->w * q->h && !reached; cell++) reached = seen[cell] && near_node(q, cell, node);
@@ -217,8 +227,11 @@ fill_script(struct ap_script * script, struct blocks_search * q, int start, int 
             int dir = move[s] - 4;
             int prev = from[s];
             bool walked_in = from[prev] >= 0 && move[prev] % 4 == dir % 4;
+            int cells = q->w * q->h, link = prev % cells;
+            bool can_step_back = in_grid(q, link, back_dir[dir]) &&
+                open_cell(q, prev / cells, link + step_dx[back_dir[dir]] + step_dy[back_dir[dir]] * q->w);
             reversed[len++] = push_char[dir];
-            if (!walked_in) {
+            if (!walked_in && can_step_back) {
                 // Step back and walk into the block, so the game sees Link move that way.
                 reversed[len++] = step_char[dir];
                 reversed[len++] = step_char[back_dir[dir]];
@@ -290,8 +303,10 @@ solve(struct ap_screen * screen, struct ap_script * script, bool * found) {
     q.h = MIN((screen->br.y - q.origin.y + 1) / 16, GRID_MAX);
     for (int b = 0; b < q.n; b++) q.home[b] = (q.home[b] / GRID_MAX) * q.w + q.home[b] % GRID_MAX;
     for (int y = 0; y < q.h; y++)
-        for (int x = 0; x < q.w; x++)
+        for (int x = 0; x < q.w; x++) {
             q.floor[y][x] = cell_floor(&q, cell_xy(&q, y * q.w + x));
+            q.pit[y][x] = cell_pit(&q, cell_xy(&q, y * q.w + x));
+        }
     for (int b = 0; b < q.n; b++) q.floor[q.home[b] / q.w][q.home[b] % q.w] = true;
     int start = link_start_cell(&q, link);
     if (start < 0 || !q.floor[start / q.w][start % q.w] || block_at(&q, 0, start) >= 0) return false;
@@ -302,14 +317,19 @@ solve(struct ap_screen * screen, struct ap_script * script, bool * found) {
     int * from = malloc(sizeof(int) * states);
     uint8_t * move = malloc(states);
     if (from != NULL && move != NULL) {
-        // Chests first: a push that opens a door can shut a chest off for good.
+        // Chests first: a push that opens a door can shut a chest off for good. Then switches and
+        // unexplored doors, then doors already known from the other side (room 0x3a: the way on to
+        // The Arena is behind a block that goes into a pit).
         const struct ap_node * all[ARRAYLEN(q.targets)];
         int n_all = q.n_targets, goal = -1;
         memcpy(all, q.targets, sizeof all);
-        for (int pass = 0; pass < 2 && goal < 0; pass++) {
+        for (int pass = 0; pass < 3 && goal < 0; pass++) {
             q.n_targets = 0;
-            for (int t = 0; t < n_all; t++)
-                if ((all[t]->type == NODE_CHEST) == (pass == 0)) q.targets[q.n_targets++] = all[t];
+            for (int t = 0; t < n_all; t++) {
+                int rank = all[t]->type == NODE_CHEST ? 0 :
+                    all[t]->type == NODE_TRANSITION && all[t]->adjacent_node != NULL ? 2 : 1;
+                if (rank == pass) q.targets[q.n_targets++] = all[t];
+            }
             if (q.n_targets > 0) goal = search(&q, start, from, move);
         }
         if (goal >= 0 && script == NULL) add_script(screen, &q, start, goal, from, move);
