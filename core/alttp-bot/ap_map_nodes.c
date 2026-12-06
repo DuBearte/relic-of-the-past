@@ -1736,19 +1736,13 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
                     *unlockable_out = *ap_ram.inventory_bombs > 0; // no bombs, no way through (#22)
                 }
 
+                // The door tile's attribute is 0xF0 | door slot, and the game keeps the slot's
+                // opened bit at kUpperBitmasks[attr & 7] in dung_door_opened (zelda3 dungeon.c,
+                // door open animation). The old table had 0xF1 and 0xF2 swapped, so in PoD room
+                // 0x4b bombing wall 0xF2 made wall 0xF1 look open and the bot walked into it.
                 uint16_t bit = 0;
-                switch (node->tile_attr) {
-                case 0xF0: bit = 0x8000; break; // checked
-                case 0xF1: bit = 0x2000; break; // guess
-                case 0xF2: bit = 0x4000; break; // guess
-                case 0xF3: bit = 0x8000; break; // guess
-                case 0xF5: bit = 0x8000; break; // guess
-                case 0xF6: bit = 0x4000; break; // guess
-                case 0xF7: bit = 0x2000; break; // guess
-                case 0xF8: bit = 0x8000; break; // contradictory; maybe 0x1000?
-                case 0xF9: bit = 0x8000; break; // total guess
-                case 0xFA: bit = 0x8000; break; // total guess
-                }
+                if (node->tile_attr >= 0xF0)
+                    bit = 0x8000 >> (node->tile_attr & 7);
                 assert_bp(bit != 0);
                 if (bit != 0) {
                     uint16_t state = ap_ram.sram_room_state[node->screen->dungeon_room];
