@@ -1754,14 +1754,21 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
         }
 
         if (node->lock_node == NULL) {
-            // Just-in-time assign switch unlock nodes
+            // Just-in-time assign switch unlock nodes. Take the switch nearest the door: in PoD room
+            // 0x4a each trap door has a toggle switch right in front of it, and walking from the
+            // first-listed one to the far door crosses the other switch and shuts the doors again.
+            int best = -1;
             for (struct ap_node * sw_node = node->screen->node_list->next; sw_node != node->screen->node_list; sw_node = sw_node->next) {
                 if (sw_node->type == NODE_SWITCH) {
-                    LOGB("Assigning switch %s to unlock door %s", sw_node->name, node->name);
-                    node->lock_node = sw_node;
-                    break;
+                    int d = ABS((int) sw_node->tl.x - (int) node->tl.x) + ABS((int) sw_node->tl.y - (int) node->tl.y);
+                    if (best < 0 || d < best) {
+                        best = d;
+                        node->lock_node = sw_node;
+                    }
                 }
             }
+            if (node->lock_node != NULL)
+                LOGB("Assigning switch %s to unlock door %s", node->lock_node->name, node->name);
         }
         if (unlock_tag != NULL) {
             switch (unlock_tag->action) {
