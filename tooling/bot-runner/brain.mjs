@@ -95,14 +95,36 @@ const availableChecks = ({ logic }, state) => {
 };
 
 
+// The dungeon of each underworld room, from its screen's palace index (or a connection's dungeon).
+let dungeonOfRoom;
+const dungeonAt = (brain, from) => {
+  if (!dungeonOfRoom) {
+    dungeonOfRoom = new Map();
+    const byPalace = new Map(brain.data.find('dungeon', (d) => d.gameId?.palaceIndex !== undefined).map((d) => [d.gameId.palaceIndex, d.id]));
+    for (const screen of brain.data.find('screen', (x) => x.gameId?.roomIndex !== undefined && x.gameId?.palaceIndex !== undefined)) {
+      dungeonOfRoom.set(screen.gameId.roomIndex, byPalace.get(screen.gameId.palaceIndex));
+    }
+    for (const c of brain.data.find('connection', (x) => x.dungeonId !== undefined)) {
+      const room = brain.data.get('screen', c.screenId)?.gameId?.roomIndex;
+      if (room !== undefined && !dungeonOfRoom.has(room)) dungeonOfRoom.set(room, c.dungeonId);
+    }
+  }
+  const m = /^room:(\d+)$/.exec(from);
+  return m ? dungeonOfRoom.get(Number(m[1])) : undefined;
+};
+
 const candidates = (brain, state, skipped) => {
   const open = availableChecks(brain, state);
+  // Inside a dungeon, its own checks come first, whatever their sphere: finish the dungeon (its
+  // big chest, then its boss) before walking out for an earlier sphere's chest elsewhere (#139).
+  const here = dungeonAt(brain, state.from);
+  const away = (c) => (here !== undefined && c.check.dungeonId === here ? 0 : 1);
   return targetChecks(brain.data)
     .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state) && fitsTheStory(state, c))
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state, c) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .filter((c) => !state.escorting || c.check.id === SANCTUARY_CHECK || c.cost === 0)
-    .sort(state.escorting ? escortOrder : (a, b) => a.sphere - b.sphere || a.cost - b.cost);
+    .sort(state.escorting ? escortOrder : (a, b) => away(a) - away(b) || a.sphere - b.sphere || a.cost - b.cost);
 };
 
 const gameIdOf = (brain, step) => {
