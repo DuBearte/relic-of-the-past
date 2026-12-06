@@ -4,4 +4,4 @@
 # eastern-palace: first 5 rungs / 8 checks (before PR 129), raised to 12 checks after PR 136 (#134), 15 after #139.
 # checkpoint    rungs  checks
 sanctuary       4      6
-eastern-palace  5      15
+eastern-palace  5      18
