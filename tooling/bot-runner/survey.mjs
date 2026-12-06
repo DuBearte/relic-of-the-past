@@ -11,7 +11,7 @@ import { defaults } from './run-bot.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-const usage = `pnpm bot:survey [--frames N] [--only a,b,...] [--out DIR] [--seed N] [--record]
+const usage = `pnpm bot:survey [--frames N] [--only a,b,...] [--out DIR] [--seed N] [--pathing] [--record]
 
 Plays pnpm bot:ladder --from every checkpoint in checkpoints.data.mjs (brain on, cheats off) and writes
 DIR/survey.md (default DATA/bot/survey) with one row per checkpoint and a count per cause.
@@ -19,6 +19,7 @@ DIR/survey.md (default DATA/bot/survey) with one row per checkpoint and a count 
   --only LIST  only these checkpoints (comma separated)
   --seed N     bot seed (default 1)
   --timeout S  wall-clock limit per run in seconds (default 600); a run past it is recorded as timed out
+  --pathing    pathing runs (bot:ladder --pathing, health cheat on), written to DIR/survey.md, default DATA/bot/survey-pathing
   --record     append "segments passing: N of M" to tooling/bot-runner/survey-record.txt (full survey only)`;
 
 const parse = (argv) => {
@@ -27,6 +28,7 @@ const parse = (argv) => {
     const flag = argv[i];
     if (flag === '--help' || flag === '-h') { console.log(usage); process.exit(0); }
     if (flag === '--record') { opts.record = true; continue; }
+    if (flag === '--pathing') { opts.pathing = true; continue; }
     const v = argv[++i];
     if (v === undefined) throw new Error(`${flag} needs a value`);
     if (flag === '--frames') opts.frames = Number(v);
@@ -37,7 +39,8 @@ const parse = (argv) => {
     else if (flag === '--data') opts.data = v;
     else throw new Error(`unknown option ${flag} (see --help)`);
   }
-  opts.out ??= join(opts.data, 'bot', 'survey');
+  if (opts.record && opts.pathing) throw new Error('--record is for the cheats-off survey only');
+  opts.out ??= join(opts.data, 'bot', opts.pathing ? 'survey-pathing' : 'survey');
   return opts;
 };
 
@@ -60,7 +63,7 @@ const runOne = (cp, opts) => {
   mkdirSync(out, { recursive: true });
   rmSync(summary, { force: true });
   const args = [join(here, 'ladder.mjs'), '--from', cp.name, '--frames', String(opts.frames), '--seed', String(opts.seed),
-    '--data', opts.data, '--out', out, '--summary', summary];
+    '--data', opts.data, '--out', out, '--summary', summary, ...(opts.pathing ? ['--pathing'] : [])];
   const began = Date.now();
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 64 << 20, timeout: opts.timeout * 1000 });
   writeFileSync(join(out, 'ladder.log'), `${r.stdout ?? ''}${r.stderr ?? ''}`);
