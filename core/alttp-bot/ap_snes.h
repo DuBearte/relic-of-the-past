@@ -503,7 +503,7 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0x12] = SPRITE_ATTR_ENMY, // Moblin Spear Throwers
     [0x13] = SPRITE_ATTR_ENMY, // Helmasaur?
     [0x14] = SPRITE_ATTR_BLKF, // Gargoyles Domain Gate
-    [0x15] = SPRITE_ATTR_ENMY, // Fire Faery
+    [0x15] = SPRITE_ATTR_ENMY | SPRITE_ATTR_NVUL, // Fire Faery (anti-fairy; the sword can't hurt it)
     [0x16] = SPRITE_ATTR_SUBT, // Sahashrala / Aginah, sage of the desert
     [0x17] = SPRITE_ATTR_ENMY, // Water Bubbles?
     [0x18] = SPRITE_ATTR_ENMY, // Moldorm
@@ -618,7 +618,7 @@ static const uint16_t ap_sprite_attrs[256] = {
     
     [0x80] = SPRITE_ATTR_ENMY, // Wandering Fireball Chains
     [0x81] = SPRITE_ATTR_ENMY, // Waterhoppers
-    [0x82] = SPRITE_ATTR_ENMY, // Swirling Fire Faeries (Eastern Palace)
+    [0x82] = SPRITE_ATTR_ENMY | SPRITE_ATTR_NVUL, // Swirling Fire Faeries (Eastern Palace; anti-fairy circle, the sword can't hurt it)
     [0x83] = SPRITE_ATTR_ENMY, // Green Rocklops (igor, eyegor)
     [0x84] = SPRITE_ATTR_ENMY | SPRITE_ATTR_VBOW, // Red Rocklops
     [0x85] = SPRITE_ATTR_ENMY, // Yellow Stalfos (drops to the ground, dislodges head)

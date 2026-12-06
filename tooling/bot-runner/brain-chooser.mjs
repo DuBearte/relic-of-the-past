@@ -1,0 +1,99 @@
+/* @layer tooling-scripts @kind logic */
+const INDOORS = 0x10000;
+const GIVE_UP_AFTER_CHUNKS = 15;
+const UNPLANNED_CHUNK_WEIGHT = 5;
+const RETRY_AFTER_CHUNKS = 40;
+const STEERS_PER_UNPLANNED_CHEST = 2;
+const NEW_ROOMS_PATIENCE = 12;
+const EXPLORE_AFTER_GIVING_UP = 10;
+const PASSED_OVER = 2;
+
+const createBackoff = () => {
+  const entries = new Map();
+  let clock = 0;
+  let resumeAt = 0;
+  return {
+    tick: () => { clock++; },
+    ready: () => clock >= resumeAt,
+    skipped: (id) => {
+      const entry = entries.get(id);
+      return entry !== undefined && clock < entry.at + RETRY_AFTER_CHUNKS * 2 ** (entry.fails - 1);
+    },
+    fail: (id) => {
+      entries.set(id, { at: clock, fails: (entries.get(id)?.fails ?? 0) + 1 });
+      resumeAt = clock + EXPLORE_AFTER_GIVING_UP;
+    },
+  };
+};
+
+
+const pick = (ctx, me) => {
+  const { brain, mod, call, log, readState, candidates, steer, goToTarget } = ctx;
+  const state = readState(brain, mod, call);
+  me.options = candidates(brain, state, me.backoff.skipped);
+  me.current = goToTarget(brain, call, log, me.options) ?? steer({ brain, call, log, blocked: me.blocked }, me.options);
+  me.chunks = 0;
+  me.newRooms = 0;
+  if (!me.current && !me.idleSaid) log(`[brain] nothing to go for from ${state.from} (${me.options.length} unopened chests); the bot explores on its own`);
+  me.idleSaid = !me.current;
+};
+
+const steerUnplanned = (ctx, me) => {
+  const { brain, call, log, steer } = ctx;
+  const option = me.options.find((o) => o.check.id === me.current.id);
+  const steers = me.steeredFor.get(me.current.id) ?? 0;
+  if (!option?.answer || steers >= STEERS_PER_UNPLANNED_CHEST) return false;
+  call('WasmBotGoToCancel');
+  const toward = steer({ brain, call, log, blocked: me.blocked }, [option]);
+  if (!toward) return false;
+  me.steeredFor.set(me.current.id, steers + 1);
+  me.current = toward;
+  me.chunks = 0;
+  return true;
+};
+
+const exploringNewRoom = (ctx, me) => {
+  const where = ctx.call('WasmBotWhere');
+  if (me.roomsSeen.has(where) || me.newRooms >= NEW_ROOMS_PATIENCE) return false;
+  me.roomsSeen.add(where);
+  me.newRooms++;
+  me.chunks = 0;
+  return true;
+};
+
+const inChestRoom = (ctx, me) => me.current.gameId?.roomId !== undefined && ctx.call('WasmBotWhere') === (INDOORS | me.current.gameId.roomId);
+
+const giveUp = (ctx, me) => {
+  ctx.log(`[brain] giving up on ${me.current.name}`);
+  ctx.call('WasmBotGoToCancel');
+  if (me.current.steering) me.blocked.add(me.current.steering);
+  me.backoff.fail(me.current.id);
+  return true;
+};
+
+const stillWorking = (ctx, me, status) => {
+  me.chunks += status === 1 || inChestRoom(ctx, me) ? 1 : UNPLANNED_CHUNK_WEIGHT;
+  if (me.chunks < GIVE_UP_AFTER_CHUNKS) return true;
+  return status === PASSED_OVER && !me.current.steering && steerUnplanned(ctx, me);
+};
+
+const settle = (ctx, me) => {
+  const status = ctx.call('WasmBotGoToActive');
+  if (status === PASSED_OVER && exploringNewRoom(ctx, me)) return false;
+  if (status !== 0) return stillWorking(ctx, me, status) ? false : giveUp(ctx, me);
+  if (!me.current.steering && !ctx.readState(ctx.brain, ctx.mod, ctx.call).done.has(me.current.id)) me.backoff.fail(me.current.id);
+  return true;
+};
+
+const createChooser = (ctx) => {
+  const me = { backoff: createBackoff(), blocked: new Set(), steeredFor: new Map(), roomsSeen: new Set(), newRooms: 0, current: null, chunks: 0, idleSaid: false, options: [] };
+  const tick = () => {
+    me.backoff.tick();
+    if (me.current && !settle(ctx, me)) return;
+    me.current = null;
+    if (me.backoff.ready()) pick(ctx, me);
+  };
+  return { tick };
+};
+
+export { createChooser };
