@@ -1381,6 +1381,24 @@ retry_new_goal:;
                     min_goal = goal;
                 }
             }
+            // The chest's room is known but nothing leads into it yet: an unexplored door that
+            // opens into that room (rooms sit on a 16-wide grid) goes before the nearest one,
+            // which led all round the Eastern Palace with the Big Key room one door away (#139).
+            uint16_t chest_room = ap_forced_goal->node->screen->dungeon_room;
+            for (struct ap_goal * goal = ap_goal_list->next; pot_score == INT_MAX && chest_room != (uint16_t) -1 && goal != ap_goal_list; goal = goal->next) {
+                if (goal->type != GOAL_EXPLORE || goal->node == NULL || goal->node->screen->dungeon_room == (uint16_t) -1) continue;
+                if (goal->attempts > 0) continue; // it failed once: back to the usual order
+                uint8_t dir = goal->node->adjacent_direction;
+                int to = goal->node->screen->dungeon_room + (dir == DIR_L ? -1 : dir == DIR_R ? 1 : dir == DIR_U ? -16 : dir == DIR_D ? 16 : 0x1000);
+                if (to != chest_room) continue;
+                int score = ap_goal_score(goal, GOAL_SCORE_GT_LIMIT);
+                if (score < 0 || score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) continue;
+                static const struct ap_goal * said;
+                if (said != goal) LOGB("No path to the requested chest; exploring a door into its room %#x: " PRIGOAL, chest_room, PRIGOALF(goal));
+                said = goal;
+                pot_score = score;
+                min_goal = goal;
+            }
             // No way to the chest yet inside a dungeon (a small key, a switch elsewhere): explore
             // that dungeon first instead of walking out on the nearest goal outside it (#96).
             uint8_t dungeon = ap_forced_goal->node->screen->dungeon_id;
