@@ -1,0 +1,13 @@
+# Connections bot:audit-verify proved by walking (Link arrived in the target room); bot:audit-routes
+# lists them as proven instead of as findings. Add with: pnpm bot:audit-verify --record.
+connection-1005 0xa -> 0x9
+connection-637 0x16 -> 0x26
+connection-920 0x5c -> 0x4c
+connection-286 0x73 -> 0x83
+connection-242 0x81 -> 0x82
+connection-1322 0x83 -> 0x73
+connection-1327 0x85 -> 0x84
+connection-714 0x9e -> 0xae
+connection-687 0xcb -> 0xdb
+connection-1054 0xdb -> 0xcb
+connection-1056 0xdc -> 0xcc

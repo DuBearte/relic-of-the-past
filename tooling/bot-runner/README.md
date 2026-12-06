@@ -68,6 +68,15 @@ new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss`, `sanctuary-k
 built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
 as each dungeon item closes.
 
+### Checkpoint ladders in the check (#134)
+
+`bot:check` also plays `pnpm bot:ladder --from` each checkpoint listed in `check-ladders.txt` (brain on,
+cheats off), next to the determinism runs. A line holds the rungs the ladder must reach and the checks
+the run must collect; fewer of either fails (`ladder-<checkpoint>`). These are the only brain-on runs
+in the check, so they catch a brain change the other runs can't see (PR 129 took eastern-palace from
+5 rungs and 8 checks to 4 and 0 with every other run passing). They add about 2.5 minutes. `--update`
+raises these lines too and never lowers them.
+
 ### Determinism and the baseline rule (#54)
 
 `bot:check` also plays `opening` and `hyrule-castle` a second time on a core built with an unused
@@ -203,6 +212,8 @@ underworld room, and prints what doesn't match, grouped by kind:
   the collision grids (or a walk) to settle.
 - `missing`: the core has a door, staircase, pit or warp between two rooms the data knows, but the
   data has no exitable connection for it.
+- `conditional-pit`: a `hole` to the room the header's pit slot names, in a room with no pit tile yet (a
+  floor that opens when bombed or that falls away). Real, just not visible in the grid.
 - `needs-walking-verifier`: a `stairs` or `teleport` link the core doesn't report. Some staircases
   between floors are missing from its stair scan, so these stay until a walk settles them.
 - `split-room`: one room given several screens with no link between them (#84).
@@ -210,6 +221,14 @@ underworld room, and prints what doesn't match, grouped by kind:
   or its target screen, and entrances in the game's overworld table that no connection uses.
 - `same-tiles`: two connections placed on the same tiles of a screen.
 - `unplaced`: how many exitable connections have no tile placement (a count, not a finding).
+
+Walking a finding: `pnpm bot:audit-verify [--rom JP] [--pair A:B,...] [--only connection-N,...] [--record]` warps the bot
+into room A from the checkpoint of A's dungeon (setting the dungeon id, #125), lets it map around for
+1,200 frames, then asks it for the way to room B (`WasmBotGoToward`) and records whether Link arrives.
+Arriving proves the link (the finding is wrong); not arriving proves nothing, since the bot may lack
+the way or the item. Each finding runs in its own process with a 120-second limit, because some
+warps trip bot asserts. `--record` adds the links Link walked to `audit-proven.txt`, which
+`bot:audit-routes` then lists as `proven-by-walk` instead of as findings.
 
 Door placements: `node tooling/bot-runner/gen-placements.mjs` writes
 `packages/game-data/src/data/connections/core-placements.data.ts`. A room-to-room `door` or `edge` with no

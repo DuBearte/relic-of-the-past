@@ -81,6 +81,13 @@ const roomGrid = (mod, call, room, cache) => {
 
 const indoorRoom = (screen) => screen?.gameId?.roomIndex;
 
+// Connections proven by bot:audit-verify (Link walked them); never reported again.
+const proven = (() => {
+  try {
+    return new Set(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'audit-proven.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/)[0]));
+  } catch { return new Set(); }
+})();
+
 const auditRooms = (data, mod, call, findings) => {
   const conns = data.find('connection', () => true);
   const byRoom = new Map();
@@ -110,8 +117,10 @@ const auditRooms = (data, mod, call, findings) => {
     const dataTo = new Set((byRoom.get(room) ?? []).map((l) => l.to));
     for (const { c, to } of byRoom.get(room) ?? []) {
       if (links.has(to)) continue;
+      if (proven.has(c.id)) { findings.push(['proven-by-walk', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: walked by bot:audit-verify`]); continue; }
       const neighbour = [room - 16, room + 16, room - 1, room + 1].includes(to) && (c.kind === 'edge' || c.kind === 'door');
       if (neighbour) findings.push(['edge-unconfirmed', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no door object or stairs; an open border would need the collision grids to confirm`]);
+      else if ((c.kind === 'hole' || c.kind === 'drop') && travel[0] === to) findings.push(['conditional-pit', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the header's pit slot is ${hex(to)}, but the room has no pit tile until something opens one (a bombed or falling floor)`]);
       else if (c.kind === 'stairs' || c.kind === 'teleport') findings.push(['needs-walking-verifier', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no staircase or warp to ${hex(to)} the core reports; some stairs between floors are not in its stair scan, so only a walk can tell (#57)`]);
       else findings.push(['not-in-game', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the core reports no door, stairs, pit or warp from ${hex(room)} to ${hex(to)}`]);
     }
@@ -186,8 +195,8 @@ const main = async () => {
     console.log(`\n${kind} (${list.length})`);
     for (const line of list) console.log(`  ${line}`);
   }
-  const counted = findings.filter(([k]) => k !== 'unplaced').length;
-  console.log(`\naudit-routes: ${counted} findings (${[...groups].filter(([k]) => k !== 'unplaced').map(([k, l]) => `${k} ${l.length}`).join(', ')})`);
+  const counted = findings.filter(([k]) => k !== 'unplaced' && k !== 'proven-by-walk').length;
+  console.log(`\naudit-routes: ${counted} findings (${[...groups].filter(([k]) => k !== 'unplaced' && k !== 'proven-by-walk').map(([k, l]) => `${k} ${l.length}`).join(', ')})`);
 };
 
 main().then(() => process.exit(0), (e) => { console.error(`audit-routes: ${e.stack}`); process.exit(1); });
