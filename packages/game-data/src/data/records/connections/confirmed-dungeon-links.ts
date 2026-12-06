@@ -186,7 +186,7 @@ const CONFIRMED_DUNGEON_LINKS: ConnectionRecord[] = [
   {
     id: 'connection-1658',
     screenId: 'screen-410',
-    toConnectionId: 'connection-1659',
+    toConnectionId: 'connection-1696',
     kind: 'hole',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
@@ -197,7 +197,7 @@ const CONFIRMED_DUNGEON_LINKS: ConnectionRecord[] = [
   {
     id: 'connection-1659',
     screenId: 'screen-432',
-    toConnectionId: 'connection-1658',
+    toConnectionId: 'connection-1697',
     kind: 'stairs',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,

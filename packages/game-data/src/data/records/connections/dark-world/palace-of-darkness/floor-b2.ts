@@ -124,7 +124,8 @@ const DW_PALACE_OF_DARKNESS_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-614',
     screenId: 'screen-322',
     toConnectionId: 'connection-1009',
-    kind: 'hole',
+    // 0x0B -> 0x6A is a warp tile, not a hole (#160, reference playthrough).
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
     dungeonId: 'dungeon-006',
@@ -246,7 +247,7 @@ const DW_PALACE_OF_DARKNESS_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1009',
     screenId: 'screen-384',
     toConnectionId: 'connection-614',
-    kind: 'drop',
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: false,
     tags: [],

@@ -108,6 +108,9 @@ const FITS = { door: ['door', 'edge'], edge: ['edge'], stairs: ['stairs'], hole:
 // by its top-left square.
 const LARGE_AREAS = [0x00, 0x03, 0x05, 0x18, 0x1b, 0x1e, 0x30, 0x35].flatMap((a) => [a, a + 0x40]);
 const parentArea = (i) => LARGE_AREAS.find((a) => [a, a + 1, a + 8, a + 9].includes(i)) ?? i;
+// A teleport placed on a room border is a warp door (the room header's warp slots): the game moves
+// Link through it the way it does through a door (#160).
+const warpDoor = (data, c) => c.kind === 'teleport' && [c, data.get('connection', c.toConnectionId)].some((x) => x?.placement?.form === 'border');
 const roomKey = (room) => `room ${room.toString(16).padStart(3, '0')}`;
 const screenKey = (screen) => {
   if (screen?.gameId?.roomIndex !== undefined) return roomKey(screen.gameId.roomIndex);
@@ -132,7 +135,7 @@ const auditReplay = (data, findings) => {
     if (pairs.has(move)) {
       const have = pairs.get(move);
       for (const kind of kinds) {
-        if (FITS[kind] && !have.some((c) => FITS[kind].includes(c.kind))) {
+        if (FITS[kind] && !have.some((c) => FITS[kind].includes(c.kind) || kind === 'door' && warpDoor(data, c))) {
           findings.push(['replay-wrong-kind', `${move}: the reference playthrough went by ${kind}; the data has ${have.map((c) => `${c.id} (${c.kind})`).join(', ')}`]);
         }
       }
