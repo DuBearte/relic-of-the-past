@@ -82,7 +82,7 @@ const DUNGEON_REGION_GRAPH: readonly RegionGraphRow[] = [
   { from: 'region-218', to: 'region-216', exit: 'Turtle Rock Dark Room (South)' },
   { from: 'region-218', to: 'region-219', exit: 'Turtle Rock (Trinexx)' },
   { from: 'region-218', to: 'region-217', exit: 'Turtle Rock Eye Bridge Bomb Wall' },
-  { from: 'region-220', to: 'region-221', exit: 'Palace of Darkness Bridge Room', connectionId: 'connection-610' },
+  { from: 'region-220', to: 'region-221', exit: 'Palace of Darkness Bridge Room', connectionId: 'connection-994' },
   { from: 'region-220', to: 'region-223', exit: 'Palace of Darkness Bonk Wall' },
   { from: 'region-220', to: 'region-034', exit: 'Palace of Darkness Exit', connectionId: 'connection-633' },
   { from: 'region-221', to: 'region-222', exit: 'Palace of Darkness Big Key Chest Staircase' },
