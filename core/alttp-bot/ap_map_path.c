@@ -484,6 +484,20 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                         state[ds.y][ds.x].cost += MAX(0, 7 - (ABS(dx) + ABS(dy))) * AP_ENEMY_COST_STEP;
                     }
                 }
+                // An Armos statue that has not come alive (AI state 0; outside the Eastern Palace)
+                // is solid and not in the tile map: a wall the size of Link's body round it.
+                // Without this Link walked into one on the way to Sahasrahla and stayed there.
+                // A woken one is an ordinary enemy (it stands in the way to the palace door).
+                if (ap_sprites[i].type == 0x51 && ap_sprites[i].ai_state == 0) {
+                    struct xy w_tl = XYOP1(XYOP2(XYOP2(ap_sprites[i].tl, -, XY(15, 15)), -, screen->tl), / 8);
+                    struct xy w_br = XYOP1(XYOP2(XYOP2(ap_sprites[i].br, -, XY(1, 1)), -, screen->tl), / 8);
+                    struct xy ds;
+                    for (ds.x = w_tl.x; ds.x <= w_br.x; ds.x++) {
+                        for (ds.y = w_tl.y; ds.y <= w_br.y; ds.y++) {
+                            if (XYUNDER(ds, grid)) state[ds.y][ds.x].cost += (1 << 12);
+                        }
+                    }
+                }
             }
             if (!XYIN(ap_sprites[i].hitbox_tl, screen->tl, screen->br)) {
                 continue;

@@ -239,6 +239,10 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        // An Armos statue (0x51) that has not come alive takes no damage (zelda3
+        // Sprite_51_ArmosStatue, AI state 0). Striking it used up the "can't be hurt" patience and
+        // the slot was then left alone for 600 frames, the woken Armos at the palace door included.
+        if (ap_sprites[i].type == 0x51 && ap_sprites[i].ai_state == 0) continue;
         // A green Eyegore with its eye shut takes no damage, and fencing with an open-eyed one
         // in passing costs a heart a touch (room 0xD9): it is struck only when the fight itself
         // is after it (ap_fight_eyegore) and its eye is open.
@@ -593,6 +597,11 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
             JOYPAD_SET(DOWN);
             next_xy.y += 8;
         }
+        // One pixel off sideways at the top of a narrow outdoor stair (tile 0x22, 16 px wide,
+        // below the Eastern Palace): leave it. There the game itself slides Link that pixel, and a press
+        // on top of that carries him past the gap and back forever.
+        if (ap_map_attr(XY(target.tl.x + 8, link.y + 16)) == 0x22 && link.y != target.tl.y && XYL1DIST(link, XY(target.tl.x, link.y)) == 1)
+            *joypad &= (uint16_t) ~(SNES_MASK(LEFT) | SNES_MASK(RIGHT));
         // Lining up on an exact pixel: close by, tap instead of holding, or Link's walking speed
         // carries him past it and back again forever.
         if (target.exact && XYL1DIST(link, target.tl) <= AP_EXACT_TAP_PX && (ap_frame % AP_EXACT_TAP_EVERY) != 0)
