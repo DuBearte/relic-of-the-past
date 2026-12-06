@@ -211,6 +211,13 @@ underworld room, and prints what doesn't match, grouped by kind:
 - `same-tiles`: two connections placed on the same tiles of a screen.
 - `unplaced`: how many exitable connections have no tile placement (a count, not a finding).
 
+Walking a finding: `pnpm bot:audit-verify [--rom JP] [--pair A:B,...] [--only connection-N,...]` warps the bot
+into room A from the checkpoint of A's dungeon (setting the dungeon id, #125), lets it map around for
+1,200 frames, then asks it for the way to room B (`WasmBotGoToward`) and records whether Link arrives.
+Arriving proves the link (the finding is wrong); not arriving proves nothing, since the bot may lack
+the way or the item. Each finding runs in its own process with a 120-second limit, because some
+warps trip bot asserts.
+
 Door placements: `node tooling/bot-runner/gen-placements.mjs` writes
 `packages/game-data/src/data/connections/core-placements.data.ts`. A room-to-room `door` or `edge` with no
 tile placement gets the core's edge door on that side when the room has exactly one there; the
