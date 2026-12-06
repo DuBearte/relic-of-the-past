@@ -59,6 +59,20 @@ static int ap_goal_retry_round;
 static int ap_goal_count[_GOAL_TYPE_MAX];
 static int ap_goal_completed[_GOAL_TYPE_MAX];
 
+// A goal to walk up to someone who then follows Link (Zelda in her cell), rather than a check.
+static bool
+goal_is_follower(const struct ap_goal * goal) {
+    return goal->type == GOAL_NPC && goal->node != NULL && goal->node->sprite_type == 0x76;
+}
+
+// A check the host picks (ap_plan_host_picks_checks): the bot leaves it alone until it is asked for.
+// Fetching a follower is not a check, so the host never asks for it and the bot does it itself.
+static bool
+goal_waits_for_host(const struct ap_goal * goal) {
+    return ap_plan_host_picks_checks && goal != ap_forced_goal && !goal_is_follower(goal) &&
+        (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM);
+}
+
 void
 ap_print_goals(bool no_limit)
 {
@@ -77,7 +91,9 @@ ap_print_goals(bool no_limit)
         } else if (score == GOAL_SCORE_GT_LIMIT) {
             snprintf(score_str, sizeof(score_str), TERM_BLUE("limit"));
         } else {
-            if (!no_limit) {
+            // A goal that waits for the host must not set the limit: it would hide every goal
+            // that scores worse, and then nothing is left once it is passed over.
+            if (!no_limit && !goal_waits_for_host(goal)) {
                 max_score = MIN(score, max_score);
             }
             snprintf(score_str, sizeof(score_str), TERM_BLUE("%5d"), score);
@@ -576,7 +592,8 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         LOG("timeout: %d; state: %d; recving: %x; push: %x; item_recv_method: %x; link_state: %x; recving_item: %#x", task->timeout, task->state, *ap_ram.recving_item, *ap_ram.push_timer, *ap_ram.item_recv_method, *ap_ram.link_state, *ap_ram.recving_item);
         switch (task->state) {
         case 0:
-            task->timeout = 64;
+            // Zelda's text in the cell runs for several boxes before she follows
+            task->timeout = task->node->sprite_type == 0x76 ? 900 : 64;
             task->state++;
         case 1:
             JOYPAD_SET(UP);
@@ -591,6 +608,10 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (task->node->sprite_type == 0x73) {
                 // Return success early from the uncle
                 return RC_DONE;
+            }
+            if (task->node->sprite_type == 0x76) {
+                // Zelda hands nothing over; she follows once her text is through
+                if (*ap_ram.sram_tagalong == 1) return RC_DONE;
             }
             break;
         case 2:
@@ -1040,6 +1061,8 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         break;
     case GOAL_NPC:
         //score += 1000;
+        // Zelda in her cell: done once she follows Link
+        if (goal_is_follower(goal) && *ap_ram.sram_tagalong == 1) return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_SCRIPT:
         break;
@@ -1175,8 +1198,7 @@ retry_new_goal:;
         if (score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) {
             continue;
         }
-        if (ap_plan_host_picks_checks && goal != ap_forced_goal &&
-                (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM)) {
+        if (goal_waits_for_host(goal)) {
             continue;
         }
         assert(score >= 0);

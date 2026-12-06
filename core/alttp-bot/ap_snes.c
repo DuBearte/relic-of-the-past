@@ -102,6 +102,9 @@ uint16_t
 ap_sprite_attrs_for_type(uint8_t type, uint16_t subtype, uint16_t dungeon_room)
 {
     uint16_t attrs = ap_sprite_attrs[type];
+    // Zelda waiting in her cell: walking up to her makes her follow Link (the castle escape)
+    if (type == 0x76 && dungeon_room == 0x80)
+        return attrs | SPRITE_ATTR_TALK | SPRITE_ATTR_NODE;
     if (attrs & SPRITE_ATTR_SUBT) {
         for (size_t i = 0; i < ARRAYLEN(ap_sprite_subtypes); i++) {
             const struct ap_sprite_subtype *st= &ap_sprite_subtypes[i];
