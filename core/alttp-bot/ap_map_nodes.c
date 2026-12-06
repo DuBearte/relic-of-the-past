@@ -1234,6 +1234,13 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                         }
                     }
                     assert_bp(found_dir == 0 || dir_opp[found_dir] == new_node->adjacent_direction);
+                    // A warp door: walking off the west or east edge on these tiles leads to the room
+                    // header's warp destination (slot 3 west, 4 east), not to the room beside it
+                    // (dungeon.c). Hyrule Castle's side rooms 0x50/0x52 to room 0x01, for one (#57).
+                    if ((attr & 0xCF) == 0x89 && (new_node->adjacent_direction == DIR_L || new_node->adjacent_direction == DIR_R)) {
+                        uint8_t slot = new_node->adjacent_direction == DIR_L ? 3 : 4;
+                        new_node->game_to_room = ((*ap_ram.dungeon_room & 0xFF00) | ap_ram.dngn_travel_dests[slot]) + 1;
+                    }
 
                     size_t door_idx;
                     for (door_idx = 0; door_idx < 16; door_idx++) {
