@@ -1029,6 +1029,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     return RC_INPR;
                 }
             }
+            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7) ap_fight_eyegore();
             if (ap_sprites[target].attrs & SPRITE_ATTR_VBOW) {
                 if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) {
                     // Only arrows hurt it; come back with a bow and arrows (#22).

@@ -72,6 +72,13 @@ static uint32_t ap_defend_ignore_until[N_SPRITES];
 // it then walks straight at Link). With a pot in hand and one in the room: line up with it, come
 // near enough to wake it (48 px on both axes), face it, and throw when the eye opens.
 #define AP_SPRITE_EYEGORE 0x83
+static uint32_t ap_fight_eyegore_until; // the fight targets a green Eyegore with the sword
+
+void
+ap_fight_eyegore(void)
+{
+    ap_fight_eyegore_until = ap_frame + 60;
+}
 #define AP_EYEGORE_OPEN 2
 #define AP_EYEGORE_WAKE_PX 40
 #define AP_THROW_LINE_PX 6
@@ -194,8 +201,11 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
-        // A green Eyegore with its eye shut takes no damage: striking it only costs time and a heart.
-        if (ap_sprites[i].type == AP_SPRITE_EYEGORE && ap_sprites[i].ai_state != AP_EYEGORE_OPEN) continue;
+        // A green Eyegore with its eye shut takes no damage, and fencing with an open-eyed one
+        // in passing costs a heart a touch (room 0xD9): it is struck only when the fight itself
+        // is after it (ap_fight_eyegore) and its eye is open.
+        if (ap_sprites[i].type == AP_SPRITE_EYEGORE
+                && (ap_sprites[i].ai_state != AP_EYEGORE_OPEN || ap_frame >= ap_fight_eyegore_until)) continue;
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);

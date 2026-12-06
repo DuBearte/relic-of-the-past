@@ -250,6 +250,10 @@ ap_pot_for_eyegore(void);
 void
 ap_bow_for_eyegore(int sprite);
 
+// The fight targets a green Eyegore with the sword (no pot to throw).
+void
+ap_fight_eyegore(void);
+
 struct ap_screen *
 ap_update_map_screen(bool force);
 
