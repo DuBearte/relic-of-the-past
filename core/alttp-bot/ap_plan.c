@@ -46,9 +46,17 @@ struct ap_goal * ap_goal_list = &_ap_goal_list;
 static struct ap_goal * ap_active_goal = NULL;
 // The goal the host asked for (ap_plan_goto): taken ahead of the rest while it can be scored.
 static struct ap_goal * ap_forced_goal = NULL;
+// Frame until which the bot leaves its own explore goals alone: the host just walked Link out of a
+// dungeon, and the nearest unexplored way is often the dungeon's door; walking back in before the
+// host's next request undoes the step (#171). Cleared by the host's next request.
+static uint64_t ap_hold_explore_until = 0;
+#define AP_HOLD_EXPLORE_FRAMES 900
 // With a host planner (roadmap item 9) the bot does not pick checks itself: its own chest, NPC and
 // item goals wait, and only exploring, pickups and scripts remain as its fallback.
 bool ap_plan_host_picks_checks = false;
+// Set by the host before a request out of a dungeon it has written off (no check of it left to go
+// for): once Link is out, the bot leaves its own explore goals alone for a while (#171).
+bool ap_plan_hold_after_exit = false;
 static struct ap_task _ap_task_list = {.next = &_ap_task_list, .prev = &_ap_task_list};
 struct ap_task * ap_task_list = &_ap_task_list;
 static bool ap_new_goals = true;
@@ -1326,6 +1334,11 @@ ap_goal_complete(struct ap_goal * goal)
     if (goal == ap_forced_goal) {
         LOGB("Reached the requested node: " PRIGOAL, PRIGOALF(goal));
         ap_forced_goal = NULL;
+        if (ap_plan_hold_after_exit && goal->type == GOAL_EXPLORE && goal->node != NULL && XYINDOORS(goal->node->screen->tl)
+                && !*ap_ram.in_building) {
+            ap_hold_explore_until = ap_frame + AP_HOLD_EXPLORE_FRAMES;
+            LOGB("Out of the dungeon on request; holding own explore goals for the host");
+        }
     }
 
     switch (goal->type) {
@@ -1418,6 +1431,9 @@ retry_new_goal:;
         if (goal_waits_for_host(goal)) {
             continue;
         }
+        if (goal->type == GOAL_EXPLORE && goal != ap_forced_goal && ap_frame < ap_hold_explore_until) {
+            continue;
+        }
         assert(score >= 0);
         if (goal_is_follower(goal) && goal->node != NULL
                 && goal->node->screen == link_screen) {
@@ -1485,7 +1501,7 @@ retry_new_goal:;
     // mantle he can push with her, and for a lever on his screen: the way on is behind them.
     if (follower_here != NULL) min_goal = follower_here;
     ap_active_goal = min_goal;
-    if (min_goal == NULL && _ap_goal_dropped.next != &_ap_goal_dropped
+    if (min_goal == NULL && _ap_goal_dropped.next != &_ap_goal_dropped && ap_frame >= ap_hold_explore_until
             && ap_goal_retry_round < AP_GOAL_RETRY_ROUNDS) {
         ap_goal_retry_round++;
         int n = 0;
@@ -1996,6 +2012,7 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
     if (goal == NULL) return -1;
     ap_forced_goal = goal;
     ap_forced_goal_rechecked = false;
+    ap_hold_explore_until = 0;
     ap_active_goal = NULL;
     ap_new_goals = true;
     ap_manual_mode = false;

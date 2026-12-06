@@ -141,7 +141,9 @@ const gameIdOf = (brain, step) => {
   return entranceId === undefined ? gameId : { ...gameId, entranceId };
 };
 
-const steerToward = (brain, call, answer, blocked, check) => {
+const HOLD_AFTER_EXIT = process.env.BOT_HOLD_AFTER_EXIT === '1';
+
+const steerToward = (brain, call, answer, blocked, check, all) => {
   for (const step of answer.steps) step.gameId = gameIdOf(brain, step);
   const screens = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.from)));
   const next = answer.steps.map((step) => gameRoomOf(brain.data.get('screen', step.to)));
@@ -157,16 +159,24 @@ const steerToward = (brain, call, answer, blocked, check) => {
     if (hop === undefined || blocked.has(`${screens[i]}:${hop.label}`)) continue;
     // A dungeon's own check is not worth walking out for: from the Eastern Palace's entrance the
     // route to its Map Chest leaves and comes back in, and taking it cost the pendant (#171).
-    if (hop.toRoom !== undefined && (hop.toRoom & 0x8000) !== 0 && check.dungeonId !== undefined && dungeonAt(brain, `room:${screens[i]}`) === check.dungeonId) continue;
+    const leaving = hop.toRoom !== undefined && (hop.toRoom & 0x8000) !== 0 ? dungeonAt(brain, `room:${screens[i]}`) : undefined;
+    if (leaving !== undefined && check.dungeonId === leaving) continue;
+    // Out of a dungeon with no check of it left to go for (its boss included), the bot is not to
+    // walk back in on its own before the next request. Opt-in (BOT_HOLD_AFTER_EXIT=1) until it stops
+    // costing the eastern-palace ladder its pendant: there the brain's first pick, before the palace's
+    // own chests are candidates, walks out, and the bot's walk back in is what finds the boss (#171).
+    const hold = HOLD_AFTER_EXIT && leaving !== undefined && !all.some((o) => o.check.dungeonId === leaving);
+    if (process.env.BOT_HOLD_DEBUG && hold) console.error(`[hold] leaving ${leaving} from ${screens[i].toString(16)} for ${check.name}; options ${all.length}: ${[...new Set(all.map((o) => o.check.dungeonId))].join(' ')}`);
+    call('WasmBotSetHoldAfterExit', hold ? 1 : 0);
     if (call('WasmBotGoToward', screens[i], hop.index, hop.type, hop.near, hop.toRoom ?? -1) === 1) return { room: screens[i], label: hop.label };
   }
   return null;
 };
 
-const steer = ({ brain, call, log, blocked }, options) => {
+const steer = ({ brain, call, log, blocked, all }, options) => {
   for (const { check, answer } of options) {
     if (answer === null) continue;
-    const toward = steerToward(brain, call, answer, blocked, check);
+    const toward = steerToward(brain, call, answer, blocked, check, all ?? options);
     if (!toward) continue;
     log(`[brain] heading for ${check.name}: through ${toward.room.toString(16)}, ${toward.label}`);
     return { ...check, steering: `${toward.room}:${toward.label}` };
