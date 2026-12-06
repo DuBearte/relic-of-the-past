@@ -669,6 +669,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             task->state++;
         case 1:
         case 2:
+            if (*ap_ram.carrying_bit7 && ap_eyegore() >= 0) return RC_DONE; // kept, to throw at it
             if (task->state == 1) { JOYPAD_SET(A); task->state = 2; }
             else { JOYPAD_CLEAR(A); task->state = 1; }
             rc = ap_task_follow_targets(task, joypad);
@@ -998,6 +999,28 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 task->timeout = 128;
                 break;
             }
+            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7 && ap_eyegore() < 0) { // not while a fetch is on, or just failed
+                // A green Eyegore: a thrown pot beats the sword (see ap_throw_at_eyegore). Fetch
+                // the nearest pot that is still there and has no anti-fairies round it.
+                struct ap_node * pot = NULL;
+                struct xy link = ap_link_xy();
+                for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+                    if (node->type != NODE_ITEM || !(ap_tile_attrs[ap_map_attr(node->tl)] & TILE_ATTR_LFT0)) continue;
+                    if (ap_node_ringed(node)) continue;
+                    if (pot == NULL || XYL1DIST(link, node->tl) < XYL1DIST(link, pot->tl)) pot = node;
+                }
+                if (pot != NULL) {
+                    LOGB("Fetching %s to throw at the Eyegore (damage bucket %d)", pot->name, ap_ram.enemy_damage[0x83 * 16 + 3]);
+                    ap_pot_for_eyegore();
+                    struct ap_task * new_task = ap_task_prepend();
+                    new_task->type = TASK_LIFT_POT;
+                    new_task->node = pot;
+                    snprintf(new_task->name, sizeof new_task->name, "lift %s", pot->name);
+                    task->state = 0;
+                    task->timeout = 0;
+                    return RC_INPR;
+                }
+            }
             if (ap_sprites[target].attrs & SPRITE_ATTR_VBOW) {
                 if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) {
                     // Only arrows hurt it; come back with a bow and arrows (#22).
@@ -1292,7 +1315,9 @@ static bool ap_forced_goal_rechecked = false;
 static void
 ap_goal_evaluate()
 {
-    struct ap_screen * link_screen = ap_update_map_screen(true);
+    // Idle (waiting for the host's next request): no forced re-read of the room. This runs every
+    // frame, and a forced re-read rebuilds the room's nodes and logs each door (#148).
+    struct ap_screen * link_screen = ap_update_map_screen(ap_active_goal != NULL || ap_new_goals);
     if (ap_active_goal == NULL && !ap_new_goals)
         return;
     ap_print_goals(false);

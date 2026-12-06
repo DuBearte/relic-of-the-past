@@ -237,6 +237,14 @@ ap_hook_note_failed(struct xy from, uint8_t dir);
 void
 ap_joypad_setdir(uint16_t * joypad, uint8_t dir);
 
+// The slot of a green Eyegore in the room while Link is fetching or holding a pot for it, or -1.
+int
+ap_eyegore(void);
+
+// The fight sends Link for a pot to throw at the Eyegore.
+void
+ap_pot_for_eyegore(void);
+
 struct ap_screen *
 ap_update_map_screen(bool force);
 

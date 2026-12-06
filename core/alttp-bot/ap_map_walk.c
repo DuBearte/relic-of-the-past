@@ -67,6 +67,63 @@ ap_enemy_near(struct xy link, int px)
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
 
+// A green Eyegore (#139) takes no damage at all while its eye is shut and costs a heart to touch.
+// A thrown pot hurts it from a distance once the eye is open (AI state 2, zelda3 Eyegore_Main:
+// it then walks straight at Link). With a pot in hand and one in the room: line up with it, come
+// near enough to wake it (48 px on both axes), face it, and throw when the eye opens.
+#define AP_SPRITE_EYEGORE 0x83
+#define AP_EYEGORE_OPEN 2
+#define AP_EYEGORE_WAKE_PX 40
+#define AP_THROW_LINE_PX 6
+
+#define AP_THROW_WITHIN_FRAMES 900 // no throw in this long: the pot is dropped and the sword takes over
+
+// Set by the fight when it sends Link for a pot: only that pot is kept for the Eyegore. A pot
+// lifted for what is under it is thrown away at once as before.
+uint32_t ap_pot_for_eyegore_until;
+
+int
+ap_eyegore(void)
+{
+    if (ap_frame >= ap_pot_for_eyegore_until) return -1;
+    for (size_t i = 0; i < N_SPRITES; i++)
+        if (ap_sprites[i].active && ap_sprites[i].type == AP_SPRITE_EYEGORE) return (int) i;
+    return -1;
+}
+
+void
+ap_pot_for_eyegore(void)
+{
+    ap_pot_for_eyegore_until = ap_frame + AP_THROW_WITHIN_FRAMES;
+}
+
+static bool
+ap_throw_at_eyegore(uint16_t * joypad, struct xy link)
+{
+    int i = ap_eyegore();
+    if (i < 0 || !*ap_ram.carrying_bit7) return false;
+    const struct ap_sprite * e = &ap_sprites[i];
+    int dx = (e->tl.x + e->br.x) / 2 - (link.x + 8);
+    int dy = (e->tl.y + e->br.y) / 2 - (link.y + 8);
+    bool along_x = abs(dx) > abs(dy);
+    uint8_t toward = along_x ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
+    ap_joypad_setdir(joypad, 0);
+    JOYPAD_CLEAR(A);
+    JOYPAD_CLEAR(B);
+    if (abs(along_x ? dy : dx) > AP_THROW_LINE_PX) {
+        ap_joypad_setdir(joypad, along_x ? (dy < 0 ? 1 : 2) : (dx < 0 ? 3 : 4));
+    } else if (e->ai_state != AP_EYEGORE_OPEN) {
+        if (abs(along_x ? dx : dy) > AP_EYEGORE_WAKE_PX) ap_joypad_setdir(joypad, toward);
+    } else if (*ap_ram.link_direction / 2 + 1 != toward) {
+        ap_joypad_setdir(joypad, toward);
+    } else {
+        LOGB("Throwing the pot at the Eyegore (%d,%d away, hp %d)", dx, dy, e->hp);
+        JOYPAD_MASH(A, 0x01);
+        if (*joypad & SNES_MASK(A)) ap_pot_for_eyegore_until = 0;
+    }
+    return true;
+}
+
 // Dodging a ball-and-chain trooper only helps with room to back off. Cornered (Zelda's cell, with
 // the trooper in its doorway), Link backs into the wall, walks out again and backs off again,
 // for good. After this many frames of dodging without moving, fight it instead for a while.
@@ -496,6 +553,10 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
+    if (!on_stairs && ap_throw_at_eyegore(joypad, link)) {
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
     // At half health or less a heart close by comes before the fight.
     if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0
             && *ap_ram.health_current * 2 <= *ap_ram.health_capacity && ap_grab_pickup(joypad, link)) {

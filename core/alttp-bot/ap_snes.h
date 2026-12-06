@@ -126,6 +126,7 @@ extern bool ap_manual_mode;
  /* X(chr_to_tattr,         uint64_t,  0x078000) */\
     X(dngn_bg2_tattr,       uint8_t,   0x7F2000)   \
     X(dngn_bg1_tattr,       uint8_t,   0x7F3000)   \
+    X(enemy_damage,         uint8_t,   0x7F6000)   /* [sprite type * 16 + damage class] */ \
     X(over_tattr,           uint8_t,   0x1BF110)   \
     X(over_tattr2,          uint8_t,   0x0FFD94)   \
     X(transition_dir,       uint16_t,  0x7E0410)   \
