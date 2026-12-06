@@ -497,7 +497,8 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                     ap_sprite_is_destination(i, destination_tl, destination_br)) {
                 continue;
             }
-            if ((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) &&
+            // An anti-fairy (0x82) can't be fought: paths keep off it as off a wall.
+            if (((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) || ap_sprites[i].type == 0x82) &&
                 ap_sprites[i].state != 0x00 &&
                 ap_sprites[i].state != 0x0A && // carried
                 ap_sprites[i].state != 0x06) { // thrown

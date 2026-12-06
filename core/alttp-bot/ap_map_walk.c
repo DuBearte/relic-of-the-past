@@ -189,6 +189,18 @@ ap_defend(uint16_t * joypad, struct xy link)
     static int engaged = -1;
     if (*ap_ram.inventory_sword == 0 || *ap_ram.inventory_sword == 0xFF) return false;
     if (AP_DODGE && ap_dodge_ball(joypad, link)) return true;
+    // Beside an anti-fairy: step straight away from it before anything else.
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        struct ap_sprite * f = &ap_sprites[i];
+        if (!f->active || f->type != 0x82 || XYL1BOXDIST(link, f->tl, f->br) > AP_ANTIFAIRY_PX) continue;
+        int fx = (int) ((f->tl.x + f->br.x) / 2) - (int) (link.x + 8);
+        int fy = (int) ((f->tl.y + f->br.y) / 2) - (int) (link.y + 4);
+        ap_joypad_setdir(joypad, 0);
+        if (abs(fx) > abs(fy)) ap_joypad_setdir(joypad, fx < 0 ? 4 : 3);
+        else ap_joypad_setdir(joypad, fy < 0 ? 2 : 1);
+        JOYPAD_CLEAR(B);
+        return true;
+    }
     // Keep on the enemy being fought, unless another one is clearly closer (it would hit first).
     int nearest = ap_enemy_to_strike(link);
     bool keep = ap_enemy_engageable(engaged, link);
