@@ -137,6 +137,11 @@ ap_map_bounds(struct xy * topleft, struct xy * bottomright)
     if (*ap_ram.in_building) {
         struct xy link = ap_link_xy();
         link.y = CAST16(link.y - 8);
+        // Dropping into a room of the top row, Link starts above it: his y wraps below 0 and named
+        // a phantom room at row 0xFF (#153). Keep him in his room's rows.
+        uint16_t row_top = (uint16_t) (((*ap_ram.dungeon_room >> 4) & 0x1F) * 0x200);
+        if (link.y < row_top || link.y > row_top + 0x1FF)
+            link.y = (link.y >= 0x8000 || link.y < row_top) ? row_top : (uint16_t) (row_top + 0x1FF);
         ap_map_room_bounds(link, topleft, bottomright);
     } else {
         topleft->x = (uint16_t) (*ap_ram.map_x_offset * 8);

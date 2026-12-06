@@ -1315,11 +1315,16 @@ static bool ap_forced_goal_rechecked = false;
 static void
 ap_goal_evaluate()
 {
-    // Idle (waiting for the host's next request): no forced re-read of the room. This runs every
-    // frame, and a forced re-read rebuilds the room's nodes and logs each door (#148).
-    struct ap_screen * link_screen = ap_update_map_screen(ap_active_goal != NULL || ap_new_goals);
+    // The forced refresh may add nodes (and so goals), but with nothing new to plan this frame its
+    // node-to-node distances go unused: on a large overworld area they are hundreds of local
+    // pathfinds, every idle frame (the survey's timeouts, #153). Defer them to their first reader.
+    ap_map_defer_distances = true;
+    struct ap_screen * link_screen = ap_update_map_screen(true);
+    ap_map_defer_distances = false;
     if (ap_active_goal == NULL && !ap_new_goals)
         return;
+    if (link_screen != NULL && link_screen->distances_stale)
+        ap_map_screen_update_distances(link_screen);
     ap_print_goals(false);
 
 retry_new_goal:;
