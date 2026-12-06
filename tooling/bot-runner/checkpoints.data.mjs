@@ -18,6 +18,9 @@ const CHECKPOINTS = [
   { name: 'eastern-palace-cannonballs', kind: 'boss', room: 0xc9, boss: 0xb9, palace: 4, items: LW1, progress: 2 },
   { name: 'eastern-palace-big-key-room', kind: 'boss', room: 0xc9, boss: 0xb8, palace: 4, items: LW1, progress: 2 },
   { name: 'eastern-palace-boss', kind: 'boss', room: 0xc9, boss: 0xc8, palace: 4, bigkey: true, items: { ...LW1, bow: 2, arrows: 30 }, progress: 2 },
+  // After the Eastern Palace (#139): outside the palace door with the pendant and the bow, no boots yet.
+  { name: 'after-eastern-palace', kind: 'house', room: 0xc9, items: { ...BASE, lamp: 1, bow: 2, arrows: 30, hearts: 5, pendants: 0x04 }, progress: 2,
+    rooms: { 0xb9: 0x10, 0xb8: 0x10, 0xa8: 0x10, 0xaa: 0x10, 0xa9: 0x10, 0xc8: 0x880 } },
   { name: 'desert-palace', kind: 'entrance', room: 0x84, palace: 6, items: { ...LW2, pendants: 0x04 }, progress: 2 },
   { name: 'desert-palace-boss', kind: 'boss', room: 0x84, boss: 0x33, palace: 6, bigkey: true, items: LW2, progress: 2 },
   { name: 'tower-of-hera', kind: 'entrance', room: 0x77, palace: 20, items: { ...LW2, mirror: 2, pendants: 0x06 }, progress: 2 },

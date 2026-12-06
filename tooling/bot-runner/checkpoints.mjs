@@ -112,6 +112,8 @@ const giveItems = (ram, cp) => {
   ram.set16(SRAM + BIG_KEYS, bigKeyBits(cp));
   ram.set16(SRAM + RUPEES_SHOWN, items.rupees ?? 0);
   ram.set16(SRAM + RUPEES, items.rupees ?? 0);
+  // Room save words (opened chests 0x10 << index, beaten boss 0x800) for a dungeon already done.
+  for (const [room, word] of Object.entries(cp.rooms ?? {})) ram.set16(SRAM + Number(room) * 2, word);
 };
 
 const enterDungeon = (core, room) => {
