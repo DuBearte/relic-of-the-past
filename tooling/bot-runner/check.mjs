@@ -1,5 +1,5 @@
 /* @layer tooling-scripts @kind logic */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { cpus, homedir, tmpdir } from 'node:os';
@@ -12,6 +12,13 @@ const RUNNER = join(here, 'run-bot.mjs');
 const WASM = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zelda3.wasm');
 const BOT_SRC = join(here, '..', '..', 'core', 'alttp-bot');
 const LADDER_RECORD = join(here, 'ladder-record.txt');
+const PADDED_JS = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm-padded', 'zelda3.js');
+const PADDED_WASM = join(dirname(PADDED_JS), 'zelda3.wasm');
+const BUILD = join(here, '..', '..', 'core', 'wasm-build', 'build.mjs');
+const LAYOUT_PAD = 65536;
+// Runs played twice for the determinism check (#54): on the normal core and on one built with an
+// unused 64 KiB global (every address moved). The two logs must match line for line.
+const DETERMINISM_RUNS = ['opening', 'hyrule-castle'];
 const START_FRAMES = 60000;
 const START_EVERY = 10000;
 
@@ -132,6 +139,40 @@ const playRun = async (opts, run) => {
   return { status: 'played', hash, got };
 };
 
+// Build the padded core when it is missing or older than the normal one.
+const paddedCore = () => {
+  if (existsSync(PADDED_WASM) && statSync(PADDED_WASM).mtimeMs >= statSync(WASM).mtimeMs) return undefined;
+  console.log('building the padded core for the determinism check (node core/wasm-build/build.mjs --layout-pad 65536)');
+  const r = spawnSync(process.execPath, [BUILD, '--layout-pad', String(LAYOUT_PAD)], { encoding: 'utf8', windowsHide: true });
+  return r.status === 0 ? undefined : `building the padded core failed: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' | ')}`;
+};
+
+// A log line without what is allowed to differ between builds: the frame/file:line prefix and the
+// line numbers in assert messages.
+const logLines = (file) => readFileSync(file, 'utf8').split('\n').map((l) => l.replace(/^\[\d+ +[^\]]*\]/, '').replace(/(\.c):\d+/g, '$1'));
+
+const determinism = async (opts, rows) => {
+  const failed = paddedCore();
+  if (failed) return [{ status: 'error', name: 'determinism', note: failed }];
+  const dir = mkdtempSync(join(tmpdir(), 'bot-check-determinism-'));
+  const runs = DETERMINISM_RUNS.map((n) => rows.find((r) => r.name === n)).filter(Boolean);
+  const results = await pool(runs, 2, async (run) => {
+    const start = startArgs(opts, run.start);
+    if (start.missing) return { status: 'skip', name: `same-${run.name}`, note: `no start file (${run.start})` };
+    const play = (tag, extra) => runNode(['--frames', String(run.frames), '--data', opts.data, ...start.args, '--out', join(dir, `${run.name}-${tag}`), ...extra]);
+    const [a, b] = await Promise.all([play('normal', []), play('padded', ['--wasm', PADDED_JS])]);
+    if (a.code !== 0 || b.code !== 0) return { status: 'error', name: `same-${run.name}`, note: 'a run failed' };
+    const la = logLines(join(dir, `${run.name}-normal`, 'run.log'));
+    const lb = logLines(join(dir, `${run.name}-padded`, 'run.log'));
+    const at = la.findIndex((l, i) => l !== lb[i]);
+    if (at < 0 && la.length === lb.length) return { status: 'pass', name: `same-${run.name}`, note: `normal and padded builds match, ${la.length} log lines` };
+    const line = at < 0 ? Math.min(la.length, lb.length) : at;
+    return { status: 'fail', name: `same-${run.name}`, note: `normal and padded builds differ at log line ${line + 1}: "${(la[line] ?? '').trim().slice(0, 80)}" vs "${(lb[line] ?? '').trim().slice(0, 80)}"` };
+  });
+  rmSync(dir, { recursive: true, force: true });
+  return results;
+};
+
 const summary = (r) => (r.got ? METRICS.map(([m]) => `${m} ${r.got[m]}`).join(', ') : '');
 
 const ladderHeadline = () => {
@@ -156,7 +197,9 @@ const main = async () => {
     const tag = { pass: 'PASS', fail: 'FAIL', new: 'NEW ', skip: 'SKIP', error: 'ERR ' }[res.status];
     console.log(`${tag} ${runs[i].name.padEnd(12)} ${summary(res)}${res.note ? `  ${res.note}` : ''}`);
   });
-  const count = (s) => results.filter((r) => r.status === s).length;
+  const same = opts.only ? [] : await determinism(opts, rows);
+  for (const res of same) console.log(`${{ pass: 'PASS', fail: 'FAIL', skip: 'SKIP', error: 'ERR ' }[res.status]} ${res.name.padEnd(12)} ${res.note}`);
+  const count = (s) => [...results, ...same].filter((r) => r.status === s).length;
   console.log(`bot:check: ${count('pass')} passed, ${count('fail')} failed, ${count('new')} without a baseline, ${count('skip')} skipped, ${count('error')} errors, in ${Math.round((Date.now() - began) / 1000)} s`);
   if (opts.update) { updateBaseline(rows, results, runs); console.log(`updated ${BASELINE}`); }
   console.log(ladderHeadline());

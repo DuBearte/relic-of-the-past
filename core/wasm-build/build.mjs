@@ -8,7 +8,13 @@ const here = import.meta.dirname;
 const zelda3 = resolve(here, '..', 'zelda3');
 const hooks = resolve(here, '..', 'game-hooks');
 const bot = resolve(here, '..', 'alttp-bot');
-const outputDir = resolve(here, '..', '..', 'apps', 'desktop', 'public', 'wasm');
+// --layout-pad BYTES adds an unused global of that size (BOT_LAYOUT_PAD) and builds into
+// apps/desktop/public/wasm-padded instead: the same game with every address after it moved, for
+// the determinism run in `pnpm bot:check` (#54).
+const padArg = process.argv.indexOf('--layout-pad');
+const layoutPad = padArg >= 0 ? Number(process.argv[padArg + 1]) : 0;
+if (padArg >= 0 && !(Number.isInteger(layoutPad) && layoutPad > 0)) throw new Error('--layout-pad takes a size in bytes');
+const outputDir = resolve(here, '..', '..', 'apps', 'desktop', 'public', layoutPad > 0 ? 'wasm-padded' : 'wasm');
 
 const z = (...p) => join(zelda3, ...p);
 const h = (...p) => join(hooks, ...p);
@@ -76,6 +82,7 @@ const cflags = [
   '-Wno-unused-function',
   '-Wno-unused-variable',
   '-D_DEFAULT_SOURCE',
+  ...(layoutPad > 0 ? [`-DBOT_LAYOUT_PAD=${layoutPad}`] : []),
 ];
 
 const emflags = [
@@ -136,6 +143,7 @@ const run = () => {
   console.log(`        ${join(outputDir, 'zelda3.wasm')}`);
   console.log('============================================');
 
+  if (layoutPad > 0) return;
   const probe = spawnSync(process.execPath, [join(here, 'layout-probe.mjs')], { stdio: 'inherit', windowsHide: true });
   if (probe.status !== 0) {
     console.error('\nSave state layout probe FAILED. The format id was not refreshed.');

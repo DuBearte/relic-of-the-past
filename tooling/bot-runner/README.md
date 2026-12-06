@@ -68,6 +68,20 @@ new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss`, `sanctuary-k
 built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
 as each dungeon item closes.
 
+### Determinism and the baseline rule (#54)
+
+`bot:check` also plays `opening` and `hyrule-castle` a second time on a core built with an unused
+64 KiB global (`node core/wasm-build/build.mjs --layout-pad 65536`, into `apps/desktop/public/wasm-padded`;
+bot:check builds it when it is missing or older than the normal core). Every address in that build
+is different, and the two runs' logs must match line for line (`same-opening`, `same-hyrule-castle`), apart from the frame/file:line prefix and line numbers in
+assert messages. A difference means some bot code depends on memory layout (a pointer value, an
+uninitialised read, a print of the wrong width), so a change anywhere in the code could change the
+bot's route. `pnpm bot:run` and `pnpm bot:ladder` take `--wasm FILE` to play on another core.
+
+**Baseline rule.** Raising numbers in `check-baseline.txt` (`--update`) is always fine. Lowering any
+number needs the owner's OK on the issue, with the before and after table. "The route shifted" is
+not a reason on its own: since the determinism check, a run only changes when the bot's behaviour does.
+
 ## Progress ladder (`pnpm bot:ladder`)
 
 The ladder asks one question: starting from a fresh save, with the brain on and every cheat off, how far
