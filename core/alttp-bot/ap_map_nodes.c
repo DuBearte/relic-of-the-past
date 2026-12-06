@@ -26,7 +26,7 @@ static const struct ap_script ap_scripts[] = {
         .name = "AgTower push statues",
     },
     {
-        .start_tl = XY(0x4278, 0x063D),
+        .start_tl = XY(0x4278, 0x0638),
         .start_item = -1,
         .sequence = "UB><",
         .type = SCRIPT_SEQUENCE,
