@@ -6,3 +6,4 @@
 2026-12-06  reached 3 of 40 (Zelda rescued), stopped at sanctuary reached: no progress for 36000 frames in room 1, Link at 3c0,78; goal kept failing: Floodgate Chest (gave up 2 times); the brain had nothing left to go for  (#116)
 2026-12-06  reached 3 of 40 (Zelda rescued), stopped at sanctuary reached: no progress for 36000 frames in room 51, Link at 2f8,b1f; the brain had nothing left to go for  (#122)
 2026-12-06  reached 3 of 40 (Zelda rescued), stopped at sanctuary reached: no progress for 36000 frames in room 2, Link at 4f8,138; the brain had nothing left to go for  (#129)
+2026-12-06  reached 4 of 40 (sanctuary reached), stopped at bow: no progress for 36000 frames in room 108, Link at 1078,21c0; goal kept failing: Map Chest (gave up 3 times)  (#133)
