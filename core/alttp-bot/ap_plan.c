@@ -362,6 +362,7 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
 // The killall the bot adds before walking into an anti-fairy ring; only it skips the sprites the
 // game ignores for a clear (a room script's killall keeps its old targets).
 #define AP_RING_KILLALL "killall (anti-fairy ring)"
+#define AP_BY_ANTIFAIRY_PX 28
 
 // The game's own test for a clear room (Sprite_CheckIfRoomIsClear) skips sprites with bit 0x40 of
 // their flags (0x0F60, kept in ap_ram.sprite_hitbox_idx): anti-fairies, for one.
@@ -719,6 +720,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             task->state++;
         case 1:
         case 2:
+            if (*ap_ram.carrying_bit7 && ap_eyegore() >= 0) return RC_DONE; // kept, to throw at it
             if (task->state == 1) { JOYPAD_SET(A); task->state = 2; }
             else { JOYPAD_CLEAR(A); task->state = 1; }
             rc = ap_task_follow_targets(task, joypad);
@@ -1031,10 +1033,17 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 if (task->type == TASK_SCRIPT_KILLALL && strcmp(task->name, AP_RING_KILLALL) == 0 && !ap_sprite_counts_for_clear(i))
                     continue; // e.g. anti-fairies: the sword can't kill them, and the room is clear without
+                // One beside an anti-fairy is taken only when no other is left: the sword can't
+                // stop the anti-fairy, and the walk to that enemy goes through it.
+                bool by_antifairy = false;
+                for (size_t j = 0; j < 16 && !by_antifairy; j++)
+                    by_antifairy = ap_sprites[j].active && ap_sprites[j].type == 0x82
+                        && XYL1DIST(ap_sprites[i].tl, ap_sprites[j].tl) <= AP_BY_ANTIFAIRY_PX;
+                if (by_antifairy && target != (size_t)-1) continue;
                 target = i;
-                LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
-                break;
+                if (!by_antifairy) break;
             }
+            if (target != (size_t)-1) LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
             if (target == (size_t)-1 && task->type == TASK_SCRIPT_KILLALL && XYINDOORS(screen->tl)
                     && ap_room_is_boss_room(screen) && !ap_room_boss_beaten(screen)
                     && task->state < AP_BOSS_WAIT_FRAMES / 2) {
@@ -1052,6 +1061,29 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 task->timeout = 128;
                 break;
             }
+            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7 && ap_eyegore() < 0) { // not while a fetch is on, or just failed
+                // A green Eyegore: a thrown pot beats the sword (see ap_throw_at_eyegore). Fetch
+                // the nearest pot that is still there and has no anti-fairies round it.
+                struct ap_node * pot = NULL;
+                struct xy link = ap_link_xy();
+                for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
+                    if (node->type != NODE_ITEM || !(ap_tile_attrs[ap_map_attr(node->tl)] & TILE_ATTR_LFT0)) continue;
+                    if (ap_node_ringed(node)) continue;
+                    if (pot == NULL || XYL1DIST(link, node->tl) < XYL1DIST(link, pot->tl)) pot = node;
+                }
+                if (pot != NULL) {
+                    LOGB("Fetching %s to throw at the Eyegore (damage bucket %d)", pot->name, ap_ram.enemy_damage[0x83 * 16 + 3]);
+                    ap_pot_for_eyegore();
+                    struct ap_task * new_task = ap_task_prepend();
+                    new_task->type = TASK_LIFT_POT;
+                    new_task->node = pot;
+                    snprintf(new_task->name, sizeof new_task->name, "lift %s", pot->name);
+                    task->state = 0;
+                    task->timeout = 0;
+                    return RC_INPR;
+                }
+            }
+            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7) ap_fight_eyegore();
             if (ap_sprites[target].attrs & SPRITE_ATTR_VBOW) {
                 if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) {
                     // Only arrows hurt it; come back with a bow and arrows (#22).
@@ -1069,9 +1101,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     return RC_INPR;
                 }
                 if (ap_sprites[target].type == 0x84) {
-                    if (ap_sprites[target].interaction == 0x07) {
-                        JOYPAD_MASH(Y, 0x04);
-                    }
+                    ap_bow_for_eyegore((int) target); // the walk's reflex aims and shoots
                 } else {
                     JOYPAD_MASH(Y, 0x08);
                 }
@@ -1934,11 +1964,19 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
             // indoors). Anywhere else the host does better with the step before this one; from
             // the Eastern Palace checkpoint this detour cost every chest of the dungeon.
             struct ap_node * way_in = *ap_ram.sram_tagalong == 1 ? goto_way_onto(q.found->screen) : NULL;
-            if (way_in == NULL)
+            // Link already stands in its dungeon room: what shuts the way is here (the Eastern
+            // Palace's room 0x99: the key for the staircase door is on an enemy in the room; room
+            // 0xd8: the door is on the room's next screen, behind enemies to kill). Ask for it
+            // anyway; the bot does the room's other goals while it has no path.
+            struct ap_screen * at = ap_update_map_screen(false);
+            bool here = XYINDOORS(q.found->screen->tl) && XYINDOORS(at->tl) && q.found->screen->dungeon_room == at->dungeon_room;
+            if (way_in == NULL && !here)
                 return -1;
-            LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
-            q.found = way_in;
-            q.found_leads = false;
+            if (way_in != NULL) {
+                LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
+                q.found = way_in;
+                q.found_leads = false;
+            }
         }
     }
     enum ap_goal_type type = GOAL_EXPLORE;
@@ -1971,8 +2009,12 @@ ap_plan_goto_active(void) {
 bool
 ap_plan_goto_working(void) {
     if (ap_forced_goal == NULL || ap_active_goal == NULL) return false;
+    // A script on the screen of the node asked for (kill the key carrier in the room of the
+    // locked door) is work on it as well.
     return ap_active_goal == ap_forced_goal ||
-        (ap_active_goal->type == GOAL_PICKUP && ap_pickup_serves_forced(ap_active_goal));
+        (ap_active_goal->type == GOAL_PICKUP && ap_pickup_serves_forced(ap_active_goal)) ||
+        (ap_active_goal->type == GOAL_SCRIPT && ap_active_goal->node != NULL && ap_forced_goal->node != NULL
+            && ap_active_goal->node->screen == ap_forced_goal->node->screen);
 }
 
 // Stop working on the node asked for with ap_plan_goto (the host gave up on it).

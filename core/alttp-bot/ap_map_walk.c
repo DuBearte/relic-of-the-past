@@ -67,6 +67,160 @@ ap_enemy_near(struct xy link, int px)
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
 
+// A green Eyegore (#139) takes no damage at all while its eye is shut and costs a heart to touch.
+// A thrown pot hurts it from a distance once the eye is open (AI state 2, zelda3 Eyegore_Main:
+// it then walks straight at Link). With a pot in hand and one in the room: line up with it, come
+// near enough to wake it (48 px on both axes), face it, and throw when the eye opens.
+#define AP_SPRITE_EYEGORE 0x83
+static uint32_t ap_fight_eyegore_until; // the fight targets a green Eyegore with the sword
+
+void
+ap_fight_eyegore(void)
+{
+    ap_fight_eyegore_until = ap_frame + 60;
+}
+#define AP_EYEGORE_OPEN 2
+#define AP_EYEGORE_WAKE_PX 40
+#define AP_THROW_LINE_PX 6
+
+#define AP_THROW_WITHIN_FRAMES 900 // no throw in this long: the pot is dropped and the sword takes over
+
+// Set by the fight when it sends Link for a pot: only that pot is kept for the Eyegore. A pot
+// lifted for what is under it is thrown away at once as before.
+uint32_t ap_pot_for_eyegore_until;
+
+int
+ap_eyegore(void)
+{
+    if (ap_frame >= ap_pot_for_eyegore_until) return -1;
+    for (size_t i = 0; i < N_SPRITES; i++)
+        if (ap_sprites[i].active && ap_sprites[i].type == AP_SPRITE_EYEGORE) return (int) i;
+    return -1;
+}
+
+void
+ap_pot_for_eyegore(void)
+{
+    ap_pot_for_eyegore_until = ap_frame + AP_THROW_WITHIN_FRAMES;
+}
+
+// A green Eyegore with its eye shut is not struck (see ap_enemy_to_strike); touching it costs a
+// heart, so with one this close Link takes a step straight away from it before walking on.
+#define AP_EYEGORE_KEEP_PX 14
+static bool
+ap_step_off_eyegore(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        const struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_EYEGORE || e->ai_state == AP_EYEGORE_OPEN) continue;
+        if (XYL1BOXDIST(link, e->tl, e->br) > AP_EYEGORE_KEEP_PX) continue;
+        int dx = (e->tl.x + e->br.x) / 2 - (link.x + 8);
+        int dy = (e->tl.y + e->br.y) / 2 - (link.y + 8);
+        if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
+        else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
+        JOYPAD_CLEAR(B);
+        return true;
+    }
+    return false;
+}
+
+// A cannonball (Eastern Palace rooms 0xb9 and 0xd9) rolls in a straight line and costs half a
+// heart. With one coming at Link he steps sideways out of its lane, to the nearer side he can
+// stand on, and walks on once it has passed.
+#define AP_SPRITE_CANNONBALL 0x50
+#define AP_CANNONBALL_AHEAD_PX 56
+#define AP_CANNONBALL_CLEAR_PX 1 // room 0xb9: its two lanes fill the corridor, 2 px between Link and a ball in the other one
+static bool
+ap_dodge_cannonball(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        const struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_CANNONBALL) continue;
+        int vx = ap_ram.sprite_x_vel[i], vy = ap_ram.sprite_y_vel[i];
+        if ((vx != 0) == (vy != 0)) continue;
+        bool rolls_y = vy != 0;
+        // along the ball's line: the gap from its front to Link; negative once it has passed him
+        int l_along = rolls_y ? link.y : link.x;
+        int gap = vx + vy > 0 ? l_along - (int) (rolls_y ? e->br.y : e->br.x) : (int) (rolls_y ? e->tl.y : e->tl.x) - (l_along + 15);
+        if (gap > AP_CANNONBALL_AHEAD_PX || gap < -32) continue;
+        // across it: how far Link has to go to either side to be out of its lane
+        int l_across = rolls_y ? link.x : link.y;
+        int less = l_across + 15 + AP_CANNONBALL_CLEAR_PX - (int) (rolls_y ? e->tl.x : e->tl.y);
+        int more = (int) (rolls_y ? e->br.x : e->br.y) + AP_CANNONBALL_CLEAR_PX - l_across;
+        if (less <= 0 || more <= 0) continue;
+        bool to_less = less <= more;
+        for (int tries = 0; tries < 2; tries++, to_less = !to_less) {
+            int by = to_less ? -less : more;
+            struct xy at = rolls_y ? XY(link.x + by, link.y) : XY(link.x, link.y + by);
+            if (!ap_map_walkable(at) || !ap_map_walkable(XYOP2(at, +, XY(15, 15)))) continue;
+            ap_joypad_setdir(joypad, 0);
+            ap_joypad_setdir(joypad, rolls_y ? (to_less ? 3 : 4) : (to_less ? 1 : 2));
+            JOYPAD_CLEAR(B);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Line up with an Eyegore, come near enough to wake it, face it, and press `button` (a thrown
+// pot, an arrow) once its eye is open. Takes over the joypad.
+static void
+ap_aim_at_eyegore(uint16_t * joypad, struct xy link, const struct ap_sprite * e, uint16_t button)
+{
+    int dx = (e->tl.x + e->br.x) / 2 - (link.x + 8);
+    int dy = (e->tl.y + e->br.y) / 2 - (link.y + 8);
+    bool along_x = abs(dx) > abs(dy);
+    uint8_t toward = along_x ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
+    ap_joypad_setdir(joypad, 0);
+    *joypad &= (uint16_t) ~(SNES_MASK(A) | SNES_MASK(B) | SNES_MASK(Y));
+    if (abs(along_x ? dy : dx) > AP_THROW_LINE_PX) {
+        ap_joypad_setdir(joypad, along_x ? (dy < 0 ? 1 : 2) : (dx < 0 ? 3 : 4));
+    } else if (e->ai_state != AP_EYEGORE_OPEN) {
+        if (abs(along_x ? dx : dy) > AP_EYEGORE_WAKE_PX) ap_joypad_setdir(joypad, toward);
+    } else if (*ap_ram.link_direction / 2 + 1 != toward) {
+        ap_joypad_setdir(joypad, toward);
+    } else if (*ap_ram.frame_counter & 0x04) {
+        *joypad |= button;
+    }
+}
+
+static bool
+ap_throw_at_eyegore(uint16_t * joypad, struct xy link)
+{
+    int i = ap_eyegore();
+    if (i < 0 || !*ap_ram.carrying_bit7) return false;
+    ap_aim_at_eyegore(joypad, link, &ap_sprites[i], SNES_MASK(A));
+    if (*joypad & SNES_MASK(A)) {
+        LOGB("Throwing the pot at the Eyegore (hp %d)", ap_sprites[i].hp);
+        ap_pot_for_eyegore_until = 0;
+    }
+    return true;
+}
+
+// A red Eyegore (0x84) is hurt by arrows alone, and only while its eye is open. The fight
+// (TASK_SCRIPT_KILLALL) says each time it targets one with the bow in hand; Link then shoots
+// from where he stands instead of walking into it.
+#define AP_SPRITE_RED_EYEGORE 0x84
+static uint32_t ap_bow_for_eyegore_until;
+static int ap_bow_target = -1;
+
+void
+ap_bow_for_eyegore(int sprite)
+{
+    ap_bow_target = sprite;
+    ap_bow_for_eyegore_until = ap_frame + 60;
+}
+
+static bool
+ap_shoot_eyegore(uint16_t * joypad, struct xy link)
+{
+    if (ap_frame >= ap_bow_for_eyegore_until || ap_bow_target < 0) return false;
+    const struct ap_sprite * e = &ap_sprites[ap_bow_target];
+    if (!e->active || e->type != AP_SPRITE_RED_EYEGORE) return false;
+    ap_aim_at_eyegore(joypad, link, e, SNES_MASK(Y));
+    return true;
+}
+
 // Dodging a ball-and-chain trooper only helps with room to back off. Cornered (Zelda's cell, with
 // the trooper in its doorway), Link backs into the wall, walks out again and backs off again,
 // for good. After this many frames of dodging without moving, fight it instead for a while.
@@ -85,6 +239,11 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        // A green Eyegore with its eye shut takes no damage, and fencing with an open-eyed one
+        // in passing costs a heart a touch (room 0xD9): it is struck only when the fight itself
+        // is after it (ap_fight_eyegore) and its eye is open.
+        if (ap_sprites[i].type == AP_SPRITE_EYEGORE
+                && (ap_sprites[i].ai_state != AP_EYEGORE_OPEN || ap_frame >= ap_fight_eyegore_until)) continue;
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
@@ -496,6 +655,10 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
+    if (!on_stairs && (ap_dodge_cannonball(joypad, link) || ap_throw_at_eyegore(joypad, link) || ap_shoot_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
+        stationary_link_count = 0;
+        return RC_INPR;
+    }
     // At half health or less a heart close by comes before the fight.
     if (!on_stairs && !*ap_ram.carrying_bit7 && joypad_mask == 0
             && *ap_ram.health_current * 2 <= *ap_ram.health_capacity && ap_grab_pickup(joypad, link)) {

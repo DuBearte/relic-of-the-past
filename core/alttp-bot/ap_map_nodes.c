@@ -1395,6 +1395,14 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                         assert_bp(new_node->adjacent_direction == door_direction);
                         new_node->door_type = door_type;
                         n_doors++;
+                        // A staircase behind a small key door (door types 0x20 up, 0x22 down): it
+                        // leads to another room like an open staircase, and the host asks for it
+                        // by that room (the Eastern Palace's room 0x99, up to the boss's floor).
+                        if (door_type == 0x10 || door_type == 0x11) {
+                            new_node->game_to_room = stairs_to_room(new_node->tl, new_node->br);
+                            LOGB("Key staircase at " PRIXY ": leads to room %#x (0 = not known)", PRIXYF(new_node->tl),
+                                 new_node->game_to_room ? new_node->game_to_room - 1 : 0);
+                        }
                     } else {
                         new_node->door_type = 0xFF;
                     }
