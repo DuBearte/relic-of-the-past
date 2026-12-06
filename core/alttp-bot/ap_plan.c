@@ -683,15 +683,33 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         break;
     case TASK_TALK_NPC:
         LOG("timeout: %d; state: %d; recving: %x; push: %x; item_recv_method: %x; link_state: %x; recving_item: %#x", task->timeout, task->state, *ap_ram.recving_item, *ap_ram.push_timer, *ap_ram.item_recv_method, *ap_ram.link_state, *ap_ram.recving_item);
+        // The "receiving" byte keeps the last thing picked up (a rupee from a pot on the way in):
+        // only a value that changes during the talk is this NPC's item. Without this the talk
+        // with Sahasrahla ended on its first frame, booked as "20 Rupees", and no boots.
+        static uint8_t recving_before;
         switch (task->state) {
         case 0:
-            // Zelda's text in the cell runs for several boxes before she follows
-            task->timeout = task->node->sprite_type == 0x76 ? 900 : 64;
+            // Zelda's text in the cell runs for several boxes before she follows, and so does
+            // Sahasrahla's before he hands over the boots
+            task->timeout = task->node->sprite_type == 0x76 || task->node->sprite_type == 0x16 ? 900 : 64;
+            recving_before = *ap_ram.recving_item;
             task->state++;
         case 1:
-            JOYPAD_SET(UP);
+            // Walk at the NPC and face it: the game only starts the talk on contact, facing it.
+            // (Sahasrahla is not solid: Link came out above him and, pressing Up, walked away.)
+            // Only for him: Zelda and Link's uncle are talked to from below, as before.
+            if (task->node->sprite_type == 0x16) {
+                struct xy at = ap_link_xy();
+                int dx = (task->node->tl.x + task->node->br.x) / 2 - (at.x + 8);
+                int dy = (task->node->tl.y + task->node->br.y) / 2 - (at.y + 8);
+                if (abs(dx) > abs(dy)) { if (dx < 0) JOYPAD_SET(LEFT); else JOYPAD_SET(RIGHT); }
+                else if (dy > 0) JOYPAD_SET(DOWN);
+                else JOYPAD_SET(UP);
+            } else {
+                JOYPAD_SET(UP);
+            }
             JOYPAD_MASH(A, 1);
-            if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2 || *ap_ram.recving_item) {
+            if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2 || *ap_ram.recving_item != recving_before) {
                 // Holding item (uncle)
                 LOGB("holding item");
                 // Zelda's node holds no item; a stale "receiving" byte must not be booked on it.
