@@ -122,6 +122,21 @@ The picture is the middle 16:9 of the wide view, scaled 3x; a caption line shows
 the rungs held, checks and deaths, and the last 6 s hold the stop line. Needs `ffmpeg` (with libass) on
 the PATH. A video is made from the ROM: never commit one. Runs without `--video` are unchanged.
 
+### Reference playthrough (`pnpm bot:ref-replay`, #146)
+
+Upstream zelda3's `saves/ref` holds 13 chapter snapshots of a whole playthrough with its joypad log.
+Put them in `DATA/bot/ref-playthrough/` (never commit them: they are save states). `pnpm bot:ref-replay`
+replays chapters 1 to 13 headless, one after another (`--to N` stops early), and writes
+`trace-NN.txt` per chapter next to them: every room / area change (from, to, where Link left and
+entered, frames spent), and every inventory, room-flag and overworld-flag change. Upstream's snapshot
+layout does not load in this core (its PPU block differs), so chapter 1 starts from a reset and each
+later one goes on from the previous replay's end, taking only WRAM and SRAM from its base snapshot;
+the end of each chapter is compared with the file's own end state ("in sync" or "DESYNC").
+It also rewrites `ref-playthrough-moves.txt` (committed, ids only): every distinct move of the game.
+`bot:audit-routes` reads it: a room link the core does not show but the playthrough walked is
+`proven-by-replay`, and a move with no exitable connection in the data is `replay-missing`
+(`replay-world-warp` for mirror and portal moves between the worlds).
+
 ### The rungs
 
 `ladder.data.mjs` is generated: `node tooling/bot-runner/ladder-gen.mjs` builds the vanilla placement

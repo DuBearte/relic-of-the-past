@@ -88,6 +88,45 @@ const proven = (() => {
   } catch { return new Set(); }
 })();
 
+// Room and area changes walked in upstream's reference playthrough (bot:ref-replay, #146).
+const replayed = (() => {
+  try {
+    return new Set(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ref-playthrough-moves.txt'), 'utf8').split('\n')
+      .filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s{2,}/)[0]));
+  } catch { return new Set(); }
+})();
+// The data has one screen per 8x8 overworld square; the game (and so the trace) names a 2x2 area
+// by its top-left square.
+const LARGE_AREAS = [0x00, 0x03, 0x05, 0x18, 0x1b, 0x1e, 0x30, 0x35].flatMap((a) => [a, a + 0x40]);
+const parentArea = (i) => LARGE_AREAS.find((a) => [a, a + 1, a + 8, a + 9].includes(i)) ?? i;
+const roomKey = (room) => `room ${room.toString(16).padStart(3, '0')}`;
+const screenKey = (screen) => {
+  if (screen?.gameId?.roomIndex !== undefined) return roomKey(screen.gameId.roomIndex);
+  if (screen?.gameId?.overworldIndex !== undefined) return `area ${parentArea(screen.gameId.overworldIndex).toString(16).padStart(2, '0')}`;
+  return undefined;
+};
+
+// Moves of the reference playthrough the data has no exitable connection for. Caves (0x100 and up)
+// share room indexes between places, so they are not compared.
+const auditReplay = (data, findings) => {
+  if (replayed.size === 0) return;
+  const pairs = new Set();
+  for (const c of data.find('connection', (x) => x.canExit)) {
+    const a = screenKey(data.get('screen', c.screenId));
+    const b = screenKey(data.get('screen', data.get('connection', c.toConnectionId)?.screenId));
+    if (a && b) pairs.add(`${a} -> ${b}`);
+  }
+  const cave = (k) => /^room 1/.test(k);
+  for (const move of replayed) {
+    const [a, b] = move.split(' -> ');
+    if (cave(a) || cave(b) || a === 'area 00' && b === 'room 104' || pairs.has(move)) continue;
+    const area = (k) => (k.startsWith('area ') ? parseInt(k.slice(5), 16) : undefined);
+    const warp = area(a) !== undefined && area(b) !== undefined && (area(a) ^ area(b)) === 0x40;
+    if (warp) findings.push(['replay-world-warp', `${move}: mirror or portal between the worlds in the reference playthrough, no connection in the data`]);
+    else findings.push(['replay-missing', `${move}: walked in the reference playthrough, no exitable connection in the data`]);
+  }
+};
+
 const auditRooms = (data, mod, call, findings) => {
   const conns = data.find('connection', () => true);
   const byRoom = new Map();
@@ -117,6 +156,7 @@ const auditRooms = (data, mod, call, findings) => {
     const dataTo = new Set((byRoom.get(room) ?? []).map((l) => l.to));
     for (const { c, to } of byRoom.get(room) ?? []) {
       if (links.has(to)) continue;
+      if (replayed.has(`${roomKey(room)} -> ${roomKey(to)}`)) { findings.push(['proven-by-replay', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: walked in the reference playthrough`]); continue; }
       if (proven.has(c.id)) { findings.push(['proven-by-walk', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: walked by bot:audit-verify`]); continue; }
       const neighbour = [room - 16, room + 16, room - 1, room + 1].includes(to) && (c.kind === 'edge' || c.kind === 'door');
       if (neighbour) findings.push(['edge-unconfirmed', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no door object or stairs; an open border would need the collision grids to confirm`]);
@@ -188,6 +228,7 @@ const main = async () => {
   auditSplitRooms(data, findings);
   auditEntrances(data, mod, call, findings);
   auditPlacements(data, findings);
+  auditReplay(data, findings);
   await close();
   const groups = new Map();
   for (const [kind, text] of findings) groups.set(kind, [...(groups.get(kind) ?? []), text]);
@@ -195,8 +236,9 @@ const main = async () => {
     console.log(`\n${kind} (${list.length})`);
     for (const line of list) console.log(`  ${line}`);
   }
-  const counted = findings.filter(([k]) => k !== 'unplaced' && k !== 'proven-by-walk').length;
-  console.log(`\naudit-routes: ${counted} findings (${[...groups].filter(([k]) => k !== 'unplaced' && k !== 'proven-by-walk').map(([k, l]) => `${k} ${l.length}`).join(', ')})`);
+  const quiet = (k) => k === 'unplaced' || k === 'proven-by-walk' || k === 'proven-by-replay';
+  const counted = findings.filter(([k]) => !quiet(k)).length;
+  console.log(`\naudit-routes: ${counted} findings (${[...groups].filter(([k]) => !quiet(k)).map(([k, l]) => `${k} ${l.length}`).join(', ')})`);
 };
 
 main().then(() => process.exit(0), (e) => { console.error(`audit-routes: ${e.stack}`); process.exit(1); });
