@@ -49,6 +49,31 @@ const where = (w) => {
   return { indoors, room, key: indoors ? `room ${hex(room, 3)}` : `area ${hex(room)}`, x: w[0x22] | (w[0x23] << 8), y: w[0x20] | (w[0x21] << 8) };
 };
 
+// How the game moved Link: the main-module / submodule steps seen since he last had control
+// (kMainRouting in misc.c, kDungeonSubmodules in dungeon.c, kOverworldSubmodules in overworld.c).
+const STAIRS = new Set([0x06, 0x0e, 0x11, 0x12, 0x13]);
+const moveKind = (steps) => {
+  const has = (m, s) => steps.some(([a, b]) => a === m && (s === undefined || b === s));
+  if ([0x05, 0x12, 0x17, 0x1b].some((m) => has(m))) return 'respawn';
+  if (has(0x15) || has(0x18)) return 'story-warp'; // Agahnim's and Ganon's warps to the pyramid
+  if (has(0x09, 0x23) || has(0x09, 0x2c) || has(0x07, 0x19)) return 'mirror';
+  if (has(0x09, 0x2e)) return 'whirlpool';
+  if (has(0x0e)) return 'flute';
+  if (has(0x11) || has(0x07, 0x07)) return 'hole';
+  if (has(0x07, 0x15)) return 'warp-tile';
+  if (steps.some(([m, s]) => m === 0x07 && STAIRS.has(s))) return 'stairs';
+  if (has(0x06)) return 'entrance';
+  if (has(0x0f) || has(0x08)) return 'exit';
+  if (has(0x07, 0x02)) return 'door';
+  if (steps.some(([m, s]) => m === 0x09 && s > 0 && s < 0x19 || m === 0x0b && s > 0)) return 'edge';
+  return `other(${steps.map(([m, s]) => `${hex(m)}.${hex(s)}`).join(' ')})`;
+};
+
+// Glitch review (#146 step 4): one-frame position jumps while Link has control. Walking moves at most
+// a few pixels a frame; dashing, hookshot and conveyors stay well under JUMP. Jumping down an overworld
+// ledge moves Link down in one step, so straight drops outdoors are not counted.
+const JUMP = 24;
+
 const refEndWram = (buf) => {
   const h = new Uint32Array(buf.buffer, buf.byteOffset, 8);
   const at = 32 + h[2] + ((h[5] & 1) ? h[6] : 0) + h[6];
@@ -67,18 +92,30 @@ const replayChapter = (mod, call, n, opts) => {
   let frame = 0;
   let enteredAt = 0;
   let lastPos = { x: here.x, y: here.y };
+  let steps = [];
+  let jumps = 0;
   for (; frame < opts.maxFrames && call('WasmDevReplayActive') === 1; frame++) {
     call('WasmDevRunFrame', 0);
     const w = mod.HEAPU8.subarray(wramPtr(), wramPtr() + 0x20000);
     // A load (module 7/9 main state) settles the new room; record changes of the room key only.
     const now = where(w);
+    const mod_ = w[0x10]; const sub = w[0x11];
+    const control = (mod_ === 0x07 || mod_ === 0x09 || mod_ === 0x0b) && sub === 0;
+    if (!control && !steps.some(([m, s]) => m === mod_ && s === sub)) steps.push([mod_, sub]);
     if (now.key !== here.key && (w[0x10] === 0x07 || w[0x10] === 0x09 || w[0x10] === 0x0b)) {
-      moves.push([here.key, now.key]);
-      lines.push(`${frame} move ${here.key} -> ${now.key} left at ${hex(lastPos.x, 4)},${hex(lastPos.y, 4)} entered at ${hex(now.x, 4)},${hex(now.y, 4)} (${frame - enteredAt} frames in ${here.key})`);
+      const kind = moveKind(steps);
+      moves.push([here.key, now.key, kind]);
+      lines.push(`${frame} move ${here.key} -> ${now.key} ${kind} left at ${hex(lastPos.x, 4)},${hex(lastPos.y, 4)} entered at ${hex(now.x, 4)},${hex(now.y, 4)} (${frame - enteredAt} frames in ${here.key})`);
       here = now;
       enteredAt = frame;
     }
-    if (w[0x10] === 0x07 || w[0x10] === 0x09) lastPos = { x: now.x, y: now.y };
+    if (control && now.key === here.key) {
+      const jump = Math.max(Math.abs(now.x - lastPos.x), Math.abs(now.y - lastPos.y));
+      const ledge = !here.indoors && now.y > lastPos.y && Math.abs(now.x - lastPos.x) <= 2; // jumping down a ledge
+      if (steps.length === 0 && jump > JUMP && !ledge) { jumps++; lines.push(`${frame} JUMP in ${here.key}: ${hex(lastPos.x, 4)},${hex(lastPos.y, 4)} -> ${hex(now.x, 4)},${hex(now.y, 4)} (${jump} px in one frame)`); }
+      steps = [];
+    }
+    if (w[0x10] === 0x07 || w[0x10] === 0x09 || w[0x10] === 0x0b) lastPos = { x: now.x, y: now.y };
     const diffs = [];
     for (let a = ITEMS[0]; a < ITEMS[1]; a++) if (w[SRAM + a] !== prev[SRAM + a]) diffs.push(`item ${hex(0xf000 + a, 4)} ${hex(prev[SRAM + a])}->${hex(w[SRAM + a])}`);
     for (let a = 0; a < ROOM_FLAGS; a++) if (w[SRAM + a] !== prev[SRAM + a]) diffs.push(`roomflag ${hex(a >> 1, 3)}${a & 1 ? 'h' : 'l'} ${hex(prev[SRAM + a])}->${hex(w[SRAM + a])}`);
@@ -97,7 +134,7 @@ const replayChapter = (mod, call, n, opts) => {
   const posOk = e.key === r.key && e.x === r.x && e.y === r.y;
   const desync = posOk && sramDiff.length === 0 ? '' : `end ${e.key} ${hex(e.x, 4)},${hex(e.y, 4)} vs snapshot ${r.key} ${hex(r.x, 4)},${hex(r.y, 4)}; ${sramDiff.length} save bytes differ${sramDiff.length ? ` (${sramDiff.slice(0, 8).join(' ')})` : ''}`;
   lines.push(`${frame} end ${desync ? `DESYNC: ${desync}` : 'in sync with the chapter snapshot'}`);
-  return { lines, frames: frame, desync, moves };
+  return { lines, frames: frame, desync, moves, jumps };
 };
 
 const SUMMARY = join(dirname(fileURLToPath(import.meta.url)), 'ref-playthrough-moves.txt');
@@ -107,14 +144,15 @@ const SUMMARY = join(dirname(fileURLToPath(import.meta.url)), 'ref-playthrough-m
 const writeSummary = (all) => {
   const seen = new Map();
   for (const { n, moves, desync } of all) {
-    for (const [from, to] of moves) {
-      const k = `${from} -> ${to}`;
+    for (const [from, to, kind] of moves) {
+      const k = `${from} -> ${to}  ${kind}`;
       if (!seen.has(k)) seen.set(k, { n, count: 0, desync });
       seen.get(k).count++;
     }
   }
   const head = ['# Room and overworld-area changes in upstream zelda3\'s reference playthrough (saves/ref, 13 chapters),',
-    '# replayed headless by pnpm bot:ref-replay (#146). Each line: from -> to, first chapter, times. Every one was walked.',
+    '# replayed headless by pnpm bot:ref-replay (#146). Each line: from -> to, how (door, stairs, hole, entrance, exit,',
+    '# edge, warp-tile, mirror, flute, ...), first chapter, times. Every one was walked.',
     '# "room" ids are dungeon/cave rooms (0x100 and up are caves, shared between places), "area" ids overworld areas.'];
   writeFileSync(SUMMARY, `${[...head, ...[...seen].map(([k, v]) => `${k}  ch${v.n} x${v.count}`)].join('\n')}\n`);
   return seen.size;
@@ -145,7 +183,7 @@ const main = async () => {
     all.push({ n, ...r });
     writeFileSync(join(opts.dir, `trace-${String(n).padStart(2, '0')}.txt`), `${CHAPTERS[n - 1]}\n${r.lines.join('\n')}\n`);
     const moves = r.lines.filter((l) => / move /.test(l)).length;
-    console.log(`ref-replay: chapter ${n}: ${r.frames} frames, ${moves} moves, ${r.desync ? `DESYNC (${r.desync})` : 'in sync'} (${Math.round((Date.now() - began) / 1000)} s)`);
+    console.log(`ref-replay: chapter ${n}: ${r.frames} frames, ${moves} moves, ${r.jumps} jumps, ${r.desync ? `DESYNC (${r.desync})` : 'in sync'} (${Math.round((Date.now() - began) / 1000)} s)`);
   }
   return all;
 };
