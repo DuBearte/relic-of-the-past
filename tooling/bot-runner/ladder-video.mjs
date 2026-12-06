@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 
 const GAME_FPS = 60;
 const VIDEO_FPS = 30;
-const SCALE = 3;
+const SCALE = 3; // 256x224 becomes 768x672
 const CAPTION_EVERY = VIDEO_FPS; // one caption per second of video
 const END_SECONDS = 6;
 
@@ -33,13 +33,15 @@ const startVideo = ({ mod, call, file, every }) => {
   mkdirSync(dirname(file), { recursive: true });
   const raw = `${file}.part.mp4`;
   const subs = `${file}.srt`;
+  // A headless core keeps the PPU's build-cap width (wide columns the game never fills, so the
+  // picture came out offset with a black bar). Render the classic 256 px screen instead: the sprite
+  // band budget is already 0 headless, so this changes the picture only, not the game.
+  call('WasmDevSetWideBudget', 0);
   call('WasmDevDumpFrame', 0); // the size is known once a frame was dumped
   const w = call('WasmDevDumpFrameWidth');
   const h = call('WasmDevDumpFrameHeight');
-  // The core renders the wide view; keep a 16:9 window round the middle (the classic 256 px in it).
-  const cw = Math.min(w, Math.round((h * 16) / 9 / 2) * 2);
   const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${w}x${h}`,
-    '-r', String(VIDEO_FPS), '-i', '-', '-vf', `crop=${cw}:${h}:${(w - cw) / 2}:0,scale=${cw * SCALE}:${h * SCALE}:flags=neighbor`,
+    '-r', String(VIDEO_FPS), '-i', '-', '-vf', `scale=${w * SCALE}:${h * SCALE}:flags=neighbor`,
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', raw], { stdio: ['pipe', 'ignore', 'pipe'] });
   let err = '';
   ff.stderr.on('data', (d) => { err += d; });

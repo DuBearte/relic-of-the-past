@@ -118,7 +118,7 @@ never the headline), `--stall N` (frames without a new rung or check before stop
 `auto` writes `DATA/bot/videos/ladder-<checkpoint or fresh>-<time>.mp4`
 (`~/.config/relic-of-the-past/Data/bot/videos/`), or give a file. It keeps one frame in `--video-every`
 (default 30) at 30 fps, so the video runs at 15x and a full 300,000-frame run is about 5.5 minutes.
-The picture is the middle 16:9 of the wide view, scaled 3x; a caption line shows the frame, the speed,
+The picture is the classic 256x224 screen, scaled 3x (768x672); a caption line shows the frame, the speed,
 the rungs held, checks and deaths, and the last 6 s hold the stop line. Needs `ffmpeg` (with libass) on
 the PATH. A video is made from the ROM: never commit one. Runs without `--video` are unchanged.
 
