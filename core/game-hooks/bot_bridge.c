@@ -484,6 +484,11 @@ int WasmBotGoTo(int room, int index, int node_type) {
 EMSCRIPTEN_KEEPALIVE
 void WasmBotSetHostPicksChecks(int on) { ap_plan_host_picks_checks = on != 0; }
 
+// With 1, a host request that walks Link out of a dungeon is followed by a pause in the bot's own
+// exploring, so it does not walk straight back in before the host's next request.
+EMSCRIPTEN_KEEPALIVE
+void WasmBotSetHoldAfterExit(int on) { ap_plan_hold_after_exit = on != 0; }
+
 // WasmBotGoTo for a transition, choosing the one closest to map coordinate |near| along its edge.
 EMSCRIPTEN_KEEPALIVE
 int WasmBotGoToNear(int room, int index, int node_type, int near) {

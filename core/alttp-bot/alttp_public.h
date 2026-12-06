@@ -81,6 +81,7 @@ int ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type,
 int ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, int near, int to_room);
 // in ap_plan.c: the host picks every check (ap_plan_goto); the bot's own check goals wait
 extern bool ap_plan_host_picks_checks;
+extern bool ap_plan_hold_after_exit;
 // in ap_plan.c: stop working on the node asked for with ap_plan_goto
 void ap_plan_goto_cancel(void);
 // in ap_plan.c: true while the node asked for with ap_plan_goto is not yet reached or given up

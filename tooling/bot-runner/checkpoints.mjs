@@ -32,6 +32,11 @@ const RUPEES = 0x362;
 const PROGRESS = 0x3c5;
 const PROGRESS_FLAGS = 0x3c6;
 const DARK_WORLD = 0x3ca;
+// Overworld event byte of area 0x1b (the castle): bit 0x20 is set once the barrier over the door
+// to Agahnim's Tower is cut. A checkpoint with the Master Sword has cut it; without the bit the
+// barrier stands again outside the tower, and the bot slashes at it instead of walking out.
+const CASTLE_EVENTS = 0x29b;
+const BARRIER_CUT = 0x20;
 const HEART = 8;
 const UNCLE_GONE_AND_ZELDA_SAFE = 0x14;
 const SNES = { start: 1 << 3, down: 1 << 5, a: 1 << 8 };
@@ -109,6 +114,7 @@ const giveItems = (ram, cp) => {
   ram.set(SRAM + PROGRESS, progress);
   ram.set(SRAM + PROGRESS_FLAGS, progress >= DEFAULT_PROGRESS ? UNCLE_GONE_AND_ZELDA_SAFE : 0);
   ram.set(SRAM + DARK_WORLD, cp.darkworld ? DARK_WORLD_FLAG : 0);
+  if ((items.sword ?? 0) >= 2) ram.set(SRAM + CASTLE_EVENTS, ram.get(SRAM + CASTLE_EVENTS) | BARRIER_CUT);
   ram.set16(SRAM + BIG_KEYS, bigKeyBits(cp));
   ram.set16(SRAM + RUPEES_SHOWN, items.rupees ?? 0);
   ram.set16(SRAM + RUPEES, items.rupees ?? 0);

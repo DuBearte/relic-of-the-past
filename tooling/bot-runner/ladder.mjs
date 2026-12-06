@@ -206,7 +206,8 @@ const main = async () => {
   startGame(mod, call, opts);
   const ram = ramOf(mod, call);
   const brainLines = [];
-  const brain = await startBrain({ root: join(here, '..', '..'), mod, call, opts, log, framesFirst: BRAIN_FIRST_FRAMES, print: (line) => brainLines.push(line) });
+  // LADDER_BRAIN=1 prints the brain's lines to stderr as they come.
+  const brain = await startBrain({ root: join(here, '..', '..'), mod, call, opts, log, framesFirst: BRAIN_FIRST_FRAMES, print: (line) => { brainLines.push(line); if (process.env.LADDER_BRAIN) console.error(line); } });
   if (opts.from) brain.setMinSphere(startSphere(ram));
   const shotRoom = process.env.LADDER_SHOT ? parseInt(process.env.LADDER_SHOT, 16) : -1;
   let shots = 0;

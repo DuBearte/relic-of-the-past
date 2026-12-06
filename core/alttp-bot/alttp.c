@@ -22,7 +22,9 @@ ap_slash_barrier(uint16_t * joypad)
     struct xy link = ap_link_xy();
     for (size_t i = 0; i < 16; i++) {
         const struct ap_sprite * b = &ap_sprites[i];
-        if (b->type != 0x40 || !b->active)
+        // Once cut the barrier stays as a sprite drawing its torn curtain (graphics 4), harmless:
+        // slashing at it then only pulls Link back to the door he just walked out of.
+        if (b->type != 0x40 || !b->active || ap_ram.sprite_graphics[i] == 4)
             continue;
         if (link.x + 16 < b->tl.x || link.x > b->br.x + 16)
             continue;

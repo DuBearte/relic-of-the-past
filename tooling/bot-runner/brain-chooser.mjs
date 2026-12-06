@@ -69,7 +69,7 @@ const pick = (ctx, me) => {
     me.current = goToTarget(brain, call, log, near);
     for (const option of group) {
       if (me.current) break;
-      me.current = goToTarget(brain, call, log, [option]) ?? steer({ brain, call, log, blocked: me.blocked }, [option]);
+      me.current = goToTarget(brain, call, log, [option]) ?? steer({ brain, call, log, blocked: me.blocked, all: me.options }, [option]);
     }
     if (me.current) break;
   }
@@ -91,7 +91,7 @@ const steerUnplanned = (ctx, me) => {
   const steers = me.steeredFor.get(me.current.id) ?? 0;
   if (!option?.answer || steers >= STEERS_PER_UNPLANNED_CHEST) return false;
   call('WasmBotGoToCancel');
-  const toward = steer({ brain, call, log, blocked: me.blocked }, [option]);
+  const toward = steer({ brain, call, log, blocked: me.blocked, all: me.options }, [option]);
   if (!toward) return false;
   me.steeredFor.set(me.current.id, steers + 1);
   me.current = toward;
