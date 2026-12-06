@@ -1808,7 +1808,10 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
             LOGB("No way yet to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
             // Go and stand on its screen instead when Link is not there yet: what shuts the way
             // (a key carrier to kill, a mantle to push) only shows once he is.
-            struct ap_node * way_in = goto_way_onto(q.found->screen);
+            // Only while Zelda follows: there the way on is the only way (the brain keeps her
+            // indoors). Anywhere else the host does better with the step before this one; from
+            // the Eastern Palace checkpoint this detour cost every chest of the dungeon.
+            struct ap_node * way_in = *ap_ram.sram_tagalong == 1 ? goto_way_onto(q.found->screen) : NULL;
             if (way_in == NULL)
                 return -1;
             LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
