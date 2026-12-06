@@ -1249,6 +1249,25 @@ ap_goal_fail(struct ap_goal * goal)
 // Whether the goal asked for with ap_plan_goto had its "no path" checked against fresh distances.
 static bool ap_forced_goal_rechecked = false;
 
+// The nearest goal Link can work on inside a dungeon: a door to explore, a pot, a room script.
+static struct ap_goal *
+ap_goal_best_in_dungeon(uint8_t dungeon)
+{
+    struct ap_goal * found = NULL;
+    int best = INT_MAX;
+    for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
+        if (goal->node == NULL || goal->node->screen->dungeon_id != dungeon) continue;
+        if (goal->type != GOAL_EXPLORE && goal->type != GOAL_PICKUP && goal->type != GOAL_SCRIPT) continue;
+        int score = ap_goal_score(goal, GOAL_SCORE_GT_LIMIT);
+        if (score < 0 || score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) continue;
+        if (score < best) {
+            best = score;
+            found = goal;
+        }
+    }
+    return found;
+}
+
 static void
 ap_goal_evaluate()
 {
@@ -1320,18 +1339,18 @@ retry_new_goal:;
             uint8_t dungeon = ap_forced_goal->node->screen->dungeon_id;
             if (pot_score == INT_MAX && dungeon < 16 && min_goal != NULL && min_goal->node != NULL &&
                     min_goal->node->screen->dungeon_id != dungeon) {
-                int best = INT_MAX;
-                for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
-                    if (goal->node == NULL || goal->node->screen->dungeon_id != dungeon) continue;
-                    if (goal->type != GOAL_EXPLORE && goal->type != GOAL_PICKUP && goal->type != GOAL_SCRIPT) continue;
-                    int score = ap_goal_score(goal, GOAL_SCORE_GT_LIMIT);
-                    if (score < 0 || score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) continue;
-                    if (score < best) {
-                        best = score;
-                        min_goal = goal;
-                    }
-                }
+                struct ap_goal * inside = ap_goal_best_in_dungeon(dungeon);
+                if (inside != NULL) min_goal = inside;
             }
+        }
+    } else if (ap_plan_host_picks_checks && min_goal != NULL && min_goal->node != NULL) {
+        // Nothing asked for (the host has no step it can hand over yet) and Link is in a dungeon:
+        // keep exploring it (the key carrier, the locked door to the stairs) rather than walking out
+        // for the nearest goal outside (#139).
+        struct ap_screen * here = ap_update_map_screen(false);
+        if (here != NULL && here->dungeon_id < 16 && min_goal->node->screen->dungeon_id != here->dungeon_id) {
+            struct ap_goal * inside = ap_goal_best_in_dungeon(here->dungeon_id);
+            if (inside != NULL) min_goal = inside;
         }
     }
     // A follower waiting in the room Link stands in is fetched before the host's next request:

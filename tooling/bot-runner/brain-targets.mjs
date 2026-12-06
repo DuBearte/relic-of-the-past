@@ -7,7 +7,11 @@ const UNROUTED_COST = 1000;
 const isChest = (c) => c.gameId?.roomId !== undefined && c.gameId?.chestIndex !== undefined;
 const isNpc = (c) => c.kind === 'npc' && c.gameId?.spriteType !== undefined;
 
-const targetChecks = (data) => data.find('check', (c) => c.screenId !== undefined && (isChest(c) || isNpc(c)));
+// A boss: no node to hand over; the brain steers along the route into the boss room and the bot's
+// own boss-room fight takes it from there (#25).
+const isBoss = (c) => c.kind === 'boss' && c.gameId?.roomId !== undefined;
+
+const targetChecks = (data) => data.find('check', (c) => c.screenId !== undefined && (isChest(c) || isNpc(c) || isBoss(c)));
 
 const affordable = (check, state) => (check.price ?? 0) <= state.rupees;
 
@@ -18,6 +22,7 @@ const gameRoomOf = (screen) => {
 };
 
 const handOffOf = (brain, check) => {
+  if (isBoss(check)) return undefined;
   if (isChest(check)) return { room: check.gameId.roomId, index: check.gameId.chestIndex, type: NODE_CHEST, what: `chest ${check.gameId.chestIndex}` };
   const room = gameRoomOf(brain.data.get('screen', check.screenId));
   return room === undefined ? undefined : { room, index: check.gameId.spriteType, type: NODE_SPRITE, what: `NPC sprite ${check.gameId.spriteType.toString(16)}` };
