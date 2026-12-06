@@ -184,10 +184,14 @@ const steer = ({ brain, call, log, blocked, all }, options) => {
   return null;
 };
 
-const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
-  const brain = await loadBrain(root);
+const openQueries = (call) => {
   call('WasmSetGateWord', 0, call('WasmGetGateWord', 0) | DEVELOPER_TOOLS);
   call('WasmSetGateWord', 3, call('WasmGetGateWord', 3) | TRACKER_QUERIES);
+};
+
+const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
+  const brain = await loadBrain(root);
+  openQueries(call);
   for (const cheat of FREE_HOOKS) if (!cheatsOn.has(cheat)) call('WasmBotSetCheat', cheat, 0);
   call('WasmBotSetHostPicksChecks', 1);
   brain.minSphere = 0;
@@ -196,6 +200,10 @@ const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
 
 const startBrain = async ({ root, mod, call, opts, log, framesFirst, print = console.log }) => {
   const cheatsOn = new Set(opts.cheats.filter((c) => c.endsWith('=on')).map((c) => c.split('=')[0]));
+  // The gate words latch on the next frame, so set them before the first frames run: otherwise the
+  // brain's first pick reads an empty inventory (the tracker query still off), sees only the castle's
+  // checks, and walks Link out of the Eastern Palace on a list without the palace's chests (#171).
+  openQueries(call);
   call('WasmBotRunFrames', framesFirst);
   return enableBrain({ root, mod, call, cheatsOn, log: (line) => { log.push(line); print(line); } });
 };
