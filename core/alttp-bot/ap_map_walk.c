@@ -164,6 +164,7 @@ ap_dodge_cannonball(uint16_t * joypad, struct xy link)
 
 // Line up with an Eyegore, come near enough to wake it, face it, and press `button` (a thrown
 // pot, an arrow) once its eye is open. Takes over the joypad.
+#define AP_BOW_KEEP_PX 72
 static void
 ap_aim_at_eyegore(uint16_t * joypad, struct xy link, const struct ap_sprite * e, uint16_t button)
 {
@@ -176,7 +177,14 @@ ap_aim_at_eyegore(uint16_t * joypad, struct xy link, const struct ap_sprite * e,
     if (abs(along_x ? dy : dx) > AP_THROW_LINE_PX) {
         ap_joypad_setdir(joypad, along_x ? (dy < 0 ? 1 : 2) : (dx < 0 ? 3 : 4));
     } else if (e->ai_state != AP_EYEGORE_OPEN) {
-        if (abs(along_x ? dx : dy) > AP_EYEGORE_WAKE_PX) ap_joypad_setdir(joypad, toward);
+        int dist = abs(along_x ? dx : dy);
+        // With the bow, back off while a woken one opens its eye: it then walks at Link, and each
+        // step of room is another arrow before it touches him (a full heart).
+        if (button == SNES_MASK(Y) && e->ai_state != 0) {
+            if (dist < AP_BOW_KEEP_PX) ap_joypad_setdir(joypad, (uint8_t) (((toward - 1) ^ 1) + 1));
+        } else if (dist > AP_EYEGORE_WAKE_PX) {
+            ap_joypad_setdir(joypad, toward);
+        }
     } else if (*ap_ram.link_direction / 2 + 1 != toward) {
         ap_joypad_setdir(joypad, toward);
     } else if (*ap_ram.frame_counter & 0x04) {
@@ -211,12 +219,23 @@ ap_bow_for_eyegore(int sprite)
     ap_bow_for_eyegore_until = ap_frame + 60;
 }
 
+static int
+ap_enemy_to_strike(struct xy link);
+
 static bool
 ap_shoot_eyegore(uint16_t * joypad, struct xy link)
 {
     if (ap_frame >= ap_bow_for_eyegore_until || ap_bow_target < 0) return false;
     const struct ap_sprite * e = &ap_sprites[ap_bow_target];
-    if (!e->active || e->type != AP_SPRITE_RED_EYEGORE) return false;
+    if (!e->active || (e->type != AP_SPRITE_RED_EYEGORE && e->type != AP_SPRITE_EYEGORE)) return false;
+    if (ap_enemy_to_strike(link) >= 0) return false; // the sword first for what is in reach
+    // Another one that woke meanwhile and is nearer comes first: it is the one walking at Link.
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        const struct ap_sprite * o = &ap_sprites[i];
+        if (o->active && o->type == e->type && o->ai_state != 0
+                && XYL1BOXDIST(link, o->tl, o->br) < XYL1BOXDIST(link, e->tl, e->br))
+            e = o;
+    }
     ap_aim_at_eyegore(joypad, link, e, SNES_MASK(Y));
     return true;
 }

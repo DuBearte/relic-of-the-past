@@ -52,7 +52,10 @@ ap_report_tick(void) {
             LOG("hit: -%u/8 heart at " PRIXY " by sprite %#x (%d px away)", run.last_health - health,
                 PRIXYF(link), best >= 0 ? ap_sprites[best].type : 0, best >= 0 ? best_dist : -1);
         }
-        if (module == MODULE_GAME_OVER && run.last_module != MODULE_GAME_OVER) run.deaths++;
+        if (module == MODULE_GAME_OVER && run.last_module != MODULE_GAME_OVER) {
+            run.deaths++;
+            LOG("died: death %lu at " PRIXY, run.deaths, PRIXYF(ap_link_xy()));
+        }
         // Every item given to Link (chest, NPC, heart piece, small rupee chest) starts the game's
         // item-receipt effect; the hold-up pose alone misses the small items.
         for (int i = 0; i < AP_ANCILLA_SLOTS; i++) {

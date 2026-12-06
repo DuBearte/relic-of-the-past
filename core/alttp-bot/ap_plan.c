@@ -397,6 +397,21 @@ ap_node_ringed(const struct ap_node * node)
     return false;
 }
 
+// A green Eyegore stands on or right by this node (the Eastern Palace's room 0xd9: the door's
+// switch is under one of three, the pots are behind them) and Link has arrows for it.
+#define AP_EYEGORE_GUARD_PX 24
+static bool
+ap_node_guarded(const struct ap_node * node)
+{
+    if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) return false;
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprites[i].type == 0x83 && ap_sprites[i].active
+                && XYL1BOXDIST(ap_sprites[i].tl, node->tl, node->br) <= AP_EYEGORE_GUARD_PX)
+            return true;
+    }
+    return false;
+}
+
 // return -1 for failure, 0 for success, 1 for in-progress
 // Armos Knights (#139): with a bow and arrows Link keeps to the room's bottom row, lines up under
 // the nearest knight and shoots up, about three arrows a knight. The sword fight traded a heart
@@ -603,6 +618,13 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 struct ap_task * new_task = ap_task_prepend();
                 new_task->type = TASK_SCRIPT_KILLALL;
                 snprintf(new_task->name, sizeof new_task->name, "%s", AP_RING_KILLALL);
+                return RC_INPR;
+            }
+            if (ap_node_guarded(task->node)) {
+                LOGB("An Eyegore stands by %s; shooting the room's enemies first", task->node->name);
+                struct ap_task * new_task = ap_task_prepend();
+                new_task->type = TASK_SCRIPT_KILLALL;
+                snprintf(new_task->name, sizeof new_task->name, "killall");
                 return RC_INPR;
             }
             rc = ap_pathfind_node(task->node, true, 0);
@@ -1061,7 +1083,10 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                 task->timeout = 128;
                 break;
             }
-            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7 && ap_eyegore() < 0) { // not while a fetch is on, or just failed
+            // A green Eyegore is shot like a red one once Link has the bow: from a distance, where
+            // a pot or the sword has him next to it (a full heart a touch).
+            bool shoot_green = ap_sprites[target].type == 0x83 && ap_ram.inventory_base[INVENTORY_BOW] && *ap_ram.inventory_quiver > 0;
+            if (ap_sprites[target].type == 0x83 && !shoot_green && !*ap_ram.carrying_bit7 && ap_eyegore() < 0) { // not while a fetch is on, or just failed
                 // A green Eyegore: a thrown pot beats the sword (see ap_throw_at_eyegore). Fetch
                 // the nearest pot that is still there and has no anti-fairies round it.
                 struct ap_node * pot = NULL;
@@ -1083,8 +1108,8 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     return RC_INPR;
                 }
             }
-            if (ap_sprites[target].type == 0x83 && !*ap_ram.carrying_bit7) ap_fight_eyegore();
-            if (ap_sprites[target].attrs & SPRITE_ATTR_VBOW) {
+            if (ap_sprites[target].type == 0x83 && !shoot_green && !*ap_ram.carrying_bit7) ap_fight_eyegore();
+            if ((ap_sprites[target].attrs & SPRITE_ATTR_VBOW) || shoot_green) {
                 if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) {
                     // Only arrows hurt it; come back with a bow and arrows (#22).
                     ap_req_require(&ap_active_goal->req, 0, REQUIREMENT_BOW);
@@ -1100,7 +1125,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     task->timeout = 0;
                     return RC_INPR;
                 }
-                if (ap_sprites[target].type == 0x84) {
+                if (ap_sprites[target].type == 0x84 || shoot_green) {
                     ap_bow_for_eyegore((int) target); // the walk's reflex aims and shoots
                 } else {
                     JOYPAD_MASH(Y, 0x08);
