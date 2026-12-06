@@ -1259,6 +1259,23 @@ retry_new_goal:;
                     min_goal = goal;
                 }
             }
+            // No way to the chest yet inside a dungeon (a small key, a switch elsewhere): explore
+            // that dungeon first instead of walking out on the nearest goal outside it (#96).
+            uint8_t dungeon = ap_forced_goal->node->screen->dungeon_id;
+            if (pot_score == INT_MAX && dungeon < 16 && min_goal != NULL && min_goal->node != NULL &&
+                    min_goal->node->screen->dungeon_id != dungeon) {
+                int best = INT_MAX;
+                for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
+                    if (goal->node == NULL || goal->node->screen->dungeon_id != dungeon) continue;
+                    if (goal->type != GOAL_EXPLORE && goal->type != GOAL_PICKUP && goal->type != GOAL_SCRIPT) continue;
+                    int score = ap_goal_score(goal, GOAL_SCORE_GT_LIMIT);
+                    if (score < 0 || score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) continue;
+                    if (score < best) {
+                        best = score;
+                        min_goal = goal;
+                    }
+                }
+            }
         }
     }
     // A follower waiting in the room Link stands in is fetched before the host's next request:
