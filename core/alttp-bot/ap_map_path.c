@@ -451,6 +451,13 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
             }
             // State 0 is an empty slot: the sprite is gone (Zelda once she follows Link), and
             // its last position must not stay a wall.
+            // A follower to fetch (she has a node to talk to: Zelda in her cell, not Zelda in the
+            // Sanctuary) is walked into: her own box must not wall off the walk to her. Her map
+            // node is no larger than the box, so no cell of it would be left to reach.
+            if ((ap_sprites[i].attrs & SPRITE_ATTR_FLLW) && (ap_sprites[i].attrs & SPRITE_ATTR_TALK) &&
+                    ap_sprite_is_destination(i, destination_tl, destination_br)) {
+                continue;
+            }
             if ((ap_sprites[i].attrs & (SPRITE_ATTR_BLKF | SPRITE_ATTR_BLKS)) &&
                 ap_sprites[i].state != 0x00 &&
                 ap_sprites[i].state != 0x0A && // carried

@@ -9,7 +9,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-235',
     kind: 'stairs',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -18,7 +18,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-236',
     kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -27,7 +27,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-240',
     kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -36,7 +36,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-214',
     kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -45,7 +45,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-216',
     kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -64,7 +64,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-220',
     kind: 'stairs',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
@@ -118,7 +118,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-1384',
     kind: 'edge',
     placement: { form: 'border', side: 'south', rect: { x: 0, y: 63, w: 64, h: 1 }, tiles: [] },
-    canExit: true,
+    canExit: false,
     dungeonId: 'dungeon-001',
     tags: ['tag-076'],
   },
@@ -128,7 +128,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-1385',
     kind: 'edge',
     placement: { form: 'border', side: 'east', rect: { x: 63, y: 0, w: 1, h: 64 }, tiles: [] },
-    canExit: true,
+    canExit: false,
     dungeonId: 'dungeon-001',
     tags: ['tag-076'],
   },
@@ -189,7 +189,7 @@ const LW_HYRULE_CASTLE_FLOOR_B2_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-206',
     kind: 'edge',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
 ];

@@ -13,6 +13,10 @@ interface RouteQuery {
   keys?: KeyPolicy;
   smallKeys?: ReadonlyMap<DungeonId, number>;
   bigKeys?: ReadonlySet<DungeonId>;
+  /** Stay under a roof: a step onto an overworld screen counts as blocked (Zelda leaves Link outdoors). */
+  indoors?: boolean;
+  /** Connections the caller knows are shut right now (a story gate the records do not carry). */
+  closed?: readonly ConnectionId[];
 }
 
 interface RouteStep {

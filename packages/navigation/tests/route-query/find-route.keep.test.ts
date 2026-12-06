@@ -5,6 +5,10 @@ import { findRoute, resolveScreen } from '../../src/route-query';
 const LINKS_HOUSE_AREA = 'ow:0x2c';
 const EASTERN_PALACE_ENTRANCE = 'room:0xc9';
 const VITREOUS = 'room:0x90';
+const ZELDAS_CELL = 'room:0x80';
+const SANCTUARY = 'room:0x12';
+const THRONE_ROOM = 'room:0x51';
+const BEHIND_SANCTUARY = 'room:0x02';
 const SANCTUARY_GROUNDS = 'ow:0x13';
 const DEATH_MOUNTAIN_SW = 'ow:0x0b';
 
@@ -29,6 +33,24 @@ describe('findRoute', { tags: ['standard'] }, () => {
     expect(answer.reachable).toBe(false);
     expect(answer.missing).toContain('moonpearl');
     expect(answer.steps.some((s) => s.missing.length > 0)).toBe(true);
+  });
+
+  it('keeps Zelda\'s escort under a roof: cell to Sanctuary through the throne room and the sewers', () => {
+    const outdoors = findRoute({ from: ZELDAS_CELL, to: SANCTUARY, items: [] });
+    const indoors = findRoute({ from: ZELDAS_CELL, to: SANCTUARY, items: [], indoors: true });
+    expect(outdoors.steps.some((s) => s.to === resolveScreen('ow:0x1b'))).toBe(true);
+    expect(indoors.reachable).toBe(true);
+    const rooms = indoors.steps.map((s) => s.to);
+    expect(rooms).toContain(resolveScreen(THRONE_ROOM));
+    expect(rooms).toContain(resolveScreen(BEHIND_SANCTUARY));
+    expect(rooms).not.toContain(resolveScreen('ow:0x1b'));
+  });
+
+  it('does not route through a connection the caller says is shut', () => {
+    const open = findRoute({ from: THRONE_ROOM, to: 'room:0x41', items: [] });
+    const shut = findRoute({ from: THRONE_ROOM, to: 'room:0x41', items: [], closed: [open.steps[0]?.connectionId ?? ('' as never)] });
+    expect(open.steps).toHaveLength(1);
+    expect(shut.steps.map((s) => s.connectionId)).not.toContain(open.steps[0]?.connectionId);
   });
 
   it('asks for keys only when keys are not assumed', () => {
