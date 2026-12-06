@@ -456,6 +456,131 @@ ap_armos_by_bow(struct ap_task * task, uint16_t * joypad, struct ap_screen * scr
     return RC_INPR;
 }
 
+// A Freezor (Ice Palace, room 0x0E) takes no sword damage, only fire, and that room's shutters
+// open once it is gone (#171). In the wall it ignores shots (sprite_main.c, Sprite_A1_Freezor);
+// it comes out when Link stands within 16 px of it across, then slides toward him. So: with the
+// Fire Rod in hand, line up across to wake it, then walk at it and shoot once lined up, in range,
+// facing it, with floor all the way (a statue between them takes the shot, and the meter ran dry
+// on it). Returns AP_ARMOS_NOT_HERE when there is none, RC_FAIL (needing the rod) without the rod
+// or the magic for a shot.
+#define AP_FIRE_AIM_PX 4
+#define AP_FIRE_RANGE_PX 64
+#define AP_FIRE_MIN_PX 24 // closer, the shot starts beyond it
+#define AP_FIRE_STAND_PX 40
+#define AP_FIRE_TOUCH_PX 6 // gap between Link's body and its box
+#define AP_FIRE_RETRY_FRAMES 4
+#define AP_FIRE_MAGIC 4 // the rod's cost at half magic; a full-cost shot is 8
+#define AP_FIRE_REPLAN_FRAMES 16
+#define AP_FREEZOR_WAKE_PX 12 // the game's own range is 16
+#define AP_FREEZOR_MOVING 2 // its AI state once out of the wall
+
+static void
+ap_fire_step(uint16_t * joypad, uint8_t facing)
+{
+    if (facing == 0) JOYPAD_SET(UP);
+    else if (facing == 2) JOYPAD_SET(DOWN);
+    else if (facing == 4) JOYPAD_SET(LEFT);
+    else JOYPAD_SET(RIGHT);
+}
+
+// Floor (walkable tiles) every 8 px from `from` to `to`, which lie on one row or column.
+static bool
+ap_fire_line_clear(struct xy from, struct xy to)
+{
+    int steps = MAX(ABS((int) to.x - (int) from.x), ABS((int) to.y - (int) from.y)) / 8;
+    for (int i = 1; i < steps; i++) {
+        struct xy p = XY(from.x + ((int) to.x - (int) from.x) * i / steps, from.y + ((int) to.y - (int) from.y) * i / steps);
+        if (!(ap_tile_attrs[ap_map_attr(p)] & TILE_ATTR_WALK)) return false;
+    }
+    return true;
+}
+
+static int
+ap_fire_at_freezor(struct ap_task * task, uint16_t * joypad, struct ap_screen * screen)
+{
+    static uint32_t replan_at;
+    struct xy link = ap_link_xy();
+    int target = -1, best = INT_MAX;
+    for (size_t i = 0; i < 16; i++) {
+        if (!ap_sprites[i].active || !(ap_sprites[i].attrs & SPRITE_ATTR_VFIR)) continue;
+        if (!XYIN(ap_sprites[i].tl, screen->tl, screen->br)) continue;
+        int d = (int) XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
+        if (d < best) {
+            best = d;
+            target = (int) i;
+        }
+    }
+    if (target < 0) return AP_ARMOS_NOT_HERE;
+    if (!ap_ram.inventory_base[INVENTORY_FIRE_ROD] || *ap_ram.inventory_magic < AP_FIRE_MAGIC) {
+        ap_req_require(&ap_active_goal->req, 0, REQUIREMENT_FIRE_ROD);
+        return RC_FAIL;
+    }
+    task->timeout = 2;
+    if (*ap_ram.current_item != INVENTORY_FIRE_ROD) {
+        struct ap_task * new_task = ap_task_prepend();
+        new_task->type = TASK_SET_INVENTORY;
+        new_task->item = INVENTORY_FIRE_ROD;
+        snprintf(new_task->name, sizeof new_task->name, "set fire rod for a Freezor");
+        return RC_INPR;
+    }
+    const struct ap_sprite * f = &ap_sprites[target];
+    struct xy fc = XY((f->tl.x + f->br.x) / 2, (f->tl.y + f->br.y) / 2);
+    struct xy lc = XY(link.x + 8, link.y + 12);
+    int dx = (int) fc.x - (int) lc.x;
+    int dy = (int) fc.y - (int) lc.y;
+    if (f->ai_state != AP_FREEZOR_MOVING) {
+        // Still in the wall: step across until lined up, which wakes it.
+        if (ABS(dx) > AP_FREEZOR_WAKE_PX) ap_fire_step(joypad, dx < 0 ? 4 : 6);
+        return RC_INPR;
+    }
+    int want = -1; // the game's facing: 0 up, 2 down, 4 left, 6 right
+    if (ABS(dx) <= AP_FIRE_AIM_PX && ABS(dy) >= AP_FIRE_MIN_PX && ABS(dy) <= AP_FIRE_RANGE_PX) want = dy < 0 ? 0 : 2;
+    else if (ABS(dy) <= AP_FIRE_AIM_PX && ABS(dx) >= AP_FIRE_MIN_PX && ABS(dx) <= AP_FIRE_RANGE_PX) want = dx < 0 ? 4 : 6;
+    if (want >= 0 && ap_fire_line_clear(lc, fc)) {
+        if (*ap_ram.link_direction != want) ap_fire_step(joypad, (uint8_t) want);
+        else JOYPAD_MASH(Y, 0x08);
+        return RC_INPR;
+    }
+    // Its touch costs 4 hearts: step away when it is about to reach Link.
+    int gap_x = MAX(0, MAX((int) f->tl.x - ((int) link.x + 15), (int) link.x - (int) f->br.x));
+    int gap_y = MAX(0, MAX((int) f->tl.y - ((int) link.y + 23), (int) link.y + 8 - (int) f->br.y));
+    if (gap_x + gap_y < AP_FIRE_TOUCH_PX) {
+        if (ABS(dx) >= ABS(dy)) ap_fire_step(joypad, dx < 0 ? 6 : 4);
+        else ap_fire_step(joypad, dy < 0 ? 2 : 0);
+        replan_at = 0;
+        return RC_INPR;
+    }
+    // Walk to a spot AP_FIRE_STAND_PX from it, straight across or up/down, with floor all the
+    // way to it (it comes on toward Link, so the spot is planned again every few frames).
+    if (ap_frame >= replan_at) {
+        replan_at = ap_frame + AP_FIRE_REPLAN_FRAMES;
+        static const int8_t ox[4] = { 0, 0, -1, 1 }, oy[4] = { -1, 1, 0, 0 };
+        int best_spot = -1;
+        uint32_t best_dist = UINT32_MAX;
+        struct xy spot[4];
+        for (int j = 0; j < 4; j++) {
+            spot[j] = XY(fc.x + ox[j] * AP_FIRE_STAND_PX, fc.y + oy[j] * AP_FIRE_STAND_PX);
+            if (!XYIN(spot[j], screen->tl, screen->br)) continue;
+            if (!(ap_tile_attrs[ap_map_attr(spot[j])] & TILE_ATTR_WALK) || !ap_fire_line_clear(spot[j], fc)) continue;
+            uint32_t d = XYL1DIST(lc, spot[j]);
+            if (d < best_dist) {
+                best_dist = d;
+                best_spot = j;
+            }
+        }
+        if (best_spot < 0) return RC_INPR; // nowhere to shoot from yet: wait for it to move
+        struct xy at = XY(spot[best_spot].x - 8, spot[best_spot].y - 12); // Link's own corner
+        if (ap_pathfind_box(XY(at.x - 2, at.y - 2), XY(at.x + 2, at.y + 2)) == RC_FAIL) {
+            replan_at = ap_frame + AP_FIRE_RETRY_FRAMES;
+            return RC_INPR;
+        }
+    }
+    int rc = ap_task_follow_targets(task, joypad);
+    JOYPAD_CLEAR(B);
+    if (rc == RC_FAIL) replan_at = 0;
+    return RC_INPR;
+}
+
 static int
 ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
 {
@@ -1027,6 +1152,10 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         }
         if (task->type == TASK_SCRIPT_KILLALL && ap_ram.overlord_types[7] == 0x19) {
             rc = ap_armos_by_bow(task, joypad, screen);
+            if (rc != AP_ARMOS_NOT_HERE) return rc;
+        }
+        if (task->type == TASK_SCRIPT_KILLALL) {
+            rc = ap_fire_at_freezor(task, joypad, screen);
             if (rc != AP_ARMOS_NOT_HERE) return rc;
         }
         bool no_sword = false;

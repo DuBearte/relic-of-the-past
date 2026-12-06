@@ -267,6 +267,10 @@ ap_pathfind_node(struct ap_node * node, bool commit, int max_distance);
 int
 ap_pathfind_sprite(size_t sprite_idx);
 
+// Walk Link to a box on his own screen (the Freezor fight's standing spot). As ap_pathfind_sprite.
+int
+ap_pathfind_box(struct xy tl, struct xy br);
+
 int
 ap_set_script(const struct ap_script * script);
 // Boss rooms (roadmap 15, #24): ap_map_nodes.c.
