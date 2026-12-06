@@ -120,6 +120,7 @@ const auditRooms = (data, mod, call, findings) => {
       if (proven.has(c.id)) { findings.push(['proven-by-walk', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: walked by bot:audit-verify`]); continue; }
       const neighbour = [room - 16, room + 16, room - 1, room + 1].includes(to) && (c.kind === 'edge' || c.kind === 'door');
       if (neighbour) findings.push(['edge-unconfirmed', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no door object or stairs; an open border would need the collision grids to confirm`]);
+      else if ((c.kind === 'hole' || c.kind === 'drop') && travel[0] === to) findings.push(['conditional-pit', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the header's pit slot is ${hex(to)}, but the room has no pit tile until something opens one (a bombed or falling floor)`]);
       else if (c.kind === 'stairs' || c.kind === 'teleport') findings.push(['needs-walking-verifier', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no staircase or warp to ${hex(to)} the core reports; some stairs between floors are not in its stair scan, so only a walk can tell (#57)`]);
       else findings.push(['not-in-game', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the core reports no door, stairs, pit or warp from ${hex(room)} to ${hex(to)}`]);
     }
