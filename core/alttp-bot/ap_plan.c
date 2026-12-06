@@ -1893,10 +1893,12 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
             // indoors). Anywhere else the host does better with the step before this one; from
             // the Eastern Palace checkpoint this detour cost every chest of the dungeon.
             struct ap_node * way_in = *ap_ram.sram_tagalong == 1 ? goto_way_onto(q.found->screen) : NULL;
-            // Link already stands on its screen, in a dungeon: what shuts the way is here (the
-            // Eastern Palace's room 0x99: the key for the staircase door is on an enemy in the
-            // room). Ask for it anyway; the bot does the room's other goals while it has no path.
-            bool here = XYINDOORS(q.found->screen->tl) && q.found->screen == ap_update_map_screen(false);
+            // Link already stands in its dungeon room: what shuts the way is here (the Eastern
+            // Palace's room 0x99: the key for the staircase door is on an enemy in the room; room
+            // 0xd8: the door is on the room's next screen, behind enemies to kill). Ask for it
+            // anyway; the bot does the room's other goals while it has no path.
+            struct ap_screen * at = ap_update_map_screen(false);
+            bool here = XYINDOORS(q.found->screen->tl) && XYINDOORS(at->tl) && q.found->screen->dungeon_room == at->dungeon_room;
             if (way_in == NULL && !here)
                 return -1;
             if (way_in != NULL) {

@@ -124,6 +124,44 @@ ap_step_off_eyegore(uint16_t * joypad, struct xy link)
     return false;
 }
 
+// A cannonball (Eastern Palace rooms 0xb9 and 0xd9) rolls in a straight line and costs half a
+// heart. With one coming at Link he steps sideways out of its lane, to the nearer side he can
+// stand on, and walks on once it has passed.
+#define AP_SPRITE_CANNONBALL 0x50
+#define AP_CANNONBALL_AHEAD_PX 56
+#define AP_CANNONBALL_CLEAR_PX 1 // room 0xb9: its two lanes fill the corridor, 2 px between Link and a ball in the other one
+static bool
+ap_dodge_cannonball(uint16_t * joypad, struct xy link)
+{
+    for (size_t i = 0; i < N_SPRITES; i++) {
+        const struct ap_sprite * e = &ap_sprites[i];
+        if (!e->active || e->type != AP_SPRITE_CANNONBALL) continue;
+        int vx = ap_ram.sprite_x_vel[i], vy = ap_ram.sprite_y_vel[i];
+        if ((vx != 0) == (vy != 0)) continue;
+        bool rolls_y = vy != 0;
+        // along the ball's line: the gap from its front to Link; negative once it has passed him
+        int l_along = rolls_y ? link.y : link.x;
+        int gap = vx + vy > 0 ? l_along - (int) (rolls_y ? e->br.y : e->br.x) : (int) (rolls_y ? e->tl.y : e->tl.x) - (l_along + 15);
+        if (gap > AP_CANNONBALL_AHEAD_PX || gap < -32) continue;
+        // across it: how far Link has to go to either side to be out of its lane
+        int l_across = rolls_y ? link.x : link.y;
+        int less = l_across + 15 + AP_CANNONBALL_CLEAR_PX - (int) (rolls_y ? e->tl.x : e->tl.y);
+        int more = (int) (rolls_y ? e->br.x : e->br.y) + AP_CANNONBALL_CLEAR_PX - l_across;
+        if (less <= 0 || more <= 0) continue;
+        bool to_less = less <= more;
+        for (int tries = 0; tries < 2; tries++, to_less = !to_less) {
+            int by = to_less ? -less : more;
+            struct xy at = rolls_y ? XY(link.x + by, link.y) : XY(link.x, link.y + by);
+            if (!ap_map_walkable(at) || !ap_map_walkable(XYOP2(at, +, XY(15, 15)))) continue;
+            ap_joypad_setdir(joypad, 0);
+            ap_joypad_setdir(joypad, rolls_y ? (to_less ? 3 : 4) : (to_less ? 1 : 2));
+            JOYPAD_CLEAR(B);
+            return true;
+        }
+    }
+    return false;
+}
+
 // Line up with an Eyegore, come near enough to wake it, face it, and press `button` (a thrown
 // pot, an arrow) once its eye is open. Takes over the joypad.
 static void
@@ -617,7 +655,7 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
-    if (!on_stairs && (ap_throw_at_eyegore(joypad, link) || ap_shoot_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
+    if (!on_stairs && (ap_dodge_cannonball(joypad, link) || ap_throw_at_eyegore(joypad, link) || ap_shoot_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
         stationary_link_count = 0;
         return RC_INPR;
     }
