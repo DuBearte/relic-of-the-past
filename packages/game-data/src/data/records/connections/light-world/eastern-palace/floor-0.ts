@@ -284,7 +284,7 @@ const LW_EASTERN_PALACE_FLOOR_0_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1342',
     screenId: 'screen-144',
     toConnectionId: 'connection-259',
-    kind: 'drop',
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: false,
     tags: [],

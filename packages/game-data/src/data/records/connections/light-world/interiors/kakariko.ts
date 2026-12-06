@@ -37,10 +37,9 @@ const LW_INTERIORS_KAKARIKO_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1290',
     screenId: 'screen-181',
     toConnectionId: 'connection-309',
-    kind: 'entrance',
+    kind: 'drop',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
-    gameId: { exitId: 18 },
+    canExit: false,
     tags: [],
   },
   {

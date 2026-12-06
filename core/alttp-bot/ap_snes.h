@@ -685,7 +685,9 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0xB9] = 0, // Feuding Friends on Death Mountain
     [0xBA] = 0, // Whirlpool
     // subtype2: 0x00 salesman; 0x0c bombs; 0x0a one heart; 0x07 red potion
-    [0xBB] = SPRITE_ATTR_SUBT | SPRITE_ATTR_BLKF | SPRITE_ATTR_TALK, // Salesman / chestgame guy / 300 rupee giver guy / Chest game thief / Item for sale
+    // Blocks with its 16 px body, not the game's 32x40 talk box: in the Dark World Brewery (room
+    // 0x106) the man stands just inside the door, and that box sealed the doorway (#165).
+    [0xBB] = SPRITE_ATTR_SUBT | SPRITE_ATTR_BLKS | SPRITE_ATTR_TALK, // Salesman / chestgame guy / 300 rupee giver guy / Chest game thief / Item for sale
     [0xBC] = SPRITE_ATTR_BLKF, // Drunk in the inn
     [0xBD] = SPRITE_ATTR_ENMY, // Vitreous (the large eyeball)
     [0xBE] = SPRITE_ATTR_ENMY, // Vitreous' smaller eyeballs

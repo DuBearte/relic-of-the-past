@@ -89,16 +89,28 @@ const proven = (() => {
 })();
 
 // Room and area changes walked in upstream's reference playthrough (bot:ref-replay, #146).
+// Each move maps to the ways the game made it (door, stairs, hole, ...; see moveKind in ref-replay.mjs).
 const replayed = (() => {
+  const moves = new Map();
   try {
-    return new Set(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ref-playthrough-moves.txt'), 'utf8').split('\n')
-      .filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s{2,}/)[0]));
-  } catch { return new Set(); }
+    for (const l of readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ref-playthrough-moves.txt'), 'utf8').split('\n')) {
+      if (!l || l.startsWith('#')) continue;
+      const [move, kind] = l.split(/\s{2,}/);
+      moves.set(move, (moves.get(move) ?? new Set()).add(kind));
+    }
+  } catch { /* no summary: no replay findings */ }
+  return moves;
 })();
+// The data kinds that fit each way the game moved Link. Mirror, flute, whirlpool, respawn and story
+// warps are not connections in the data, so they are not compared.
+const FITS = { door: ['door', 'edge'], edge: ['edge'], stairs: ['stairs'], hole: ['hole', 'drop'], 'warp-tile': ['teleport'], entrance: ['entrance'], exit: ['entrance'] };
 // The data has one screen per 8x8 overworld square; the game (and so the trace) names a 2x2 area
 // by its top-left square.
 const LARGE_AREAS = [0x00, 0x03, 0x05, 0x18, 0x1b, 0x1e, 0x30, 0x35].flatMap((a) => [a, a + 0x40]);
 const parentArea = (i) => LARGE_AREAS.find((a) => [a, a + 1, a + 8, a + 9].includes(i)) ?? i;
+// A teleport placed on a room border is a warp door (the room header's warp slots): the game moves
+// Link through it the way it does through a door (#160).
+const warpDoor = (data, c) => c.kind === 'teleport' && [c, data.get('connection', c.toConnectionId)].some((x) => x?.placement?.form === 'border');
 const roomKey = (room) => `room ${room.toString(16).padStart(3, '0')}`;
 const screenKey = (screen) => {
   if (screen?.gameId?.roomIndex !== undefined) return roomKey(screen.gameId.roomIndex);
@@ -110,16 +122,25 @@ const screenKey = (screen) => {
 // share room indexes between places, so they are not compared.
 const auditReplay = (data, findings) => {
   if (replayed.size === 0) return;
-  const pairs = new Set();
+  const pairs = new Map();
   for (const c of data.find('connection', (x) => x.canExit)) {
     const a = screenKey(data.get('screen', c.screenId));
     const b = screenKey(data.get('screen', data.get('connection', c.toConnectionId)?.screenId));
-    if (a && b) pairs.add(`${a} -> ${b}`);
+    if (a && b) pairs.set(`${a} -> ${b}`, [...(pairs.get(`${a} -> ${b}`) ?? []), c]);
   }
   const cave = (k) => /^room 1/.test(k);
-  for (const move of replayed) {
+  for (const [move, kinds] of replayed) {
     const [a, b] = move.split(' -> ');
-    if (cave(a) || cave(b) || a === 'area 00' && b === 'room 104' || pairs.has(move)) continue;
+    if (cave(a) || cave(b) || a === 'area 00' && b === 'room 104') continue;
+    if (pairs.has(move)) {
+      const have = pairs.get(move);
+      for (const kind of kinds) {
+        if (FITS[kind] && !have.some((c) => FITS[kind].includes(c.kind) || kind === 'door' && warpDoor(data, c))) {
+          findings.push(['replay-wrong-kind', `${move}: the reference playthrough went by ${kind}; the data has ${have.map((c) => `${c.id} (${c.kind})`).join(', ')}`]);
+        }
+      }
+      continue;
+    }
     const area = (k) => (k.startsWith('area ') ? parseInt(k.slice(5), 16) : undefined);
     const warp = area(a) !== undefined && area(b) !== undefined && (area(a) ^ area(b)) === 0x40;
     if (warp) findings.push(['replay-world-warp', `${move}: mirror or portal between the worlds in the reference playthrough, no connection in the data`]);

@@ -7,7 +7,8 @@ const LW_EASTERN_PALACE_FLOOR_1_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-259',
     screenId: 'screen-140',
     toConnectionId: 'connection-1342',
-    kind: 'hole',
+    // 0x89 -> 0xA9 is a warp tile, not a hole (#160, reference playthrough).
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
     dungeonId: 'dungeon-003',
