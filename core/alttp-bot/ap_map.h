@@ -165,6 +165,7 @@ struct ap_script {
         SCRIPT_KILLALL,
         SCRIPT_KILLDROPS,
         SCRIPT_PUSH,        // push a sprite aside: hold right against its left side
+        SCRIPT_PULL,        // pull a lever: stand below it, hold A and down
     } type;
     char name[32];
 };
@@ -173,6 +174,8 @@ struct ap_script {
 #define AP_SPRITE_MANTLE 0xEE
 #define AP_MANTLE_PUSHED 0x90
 int ap_mantle_to_push(void);
+#define AP_SPRITE_LEVER 0x04
+int ap_lever_to_pull(void);
 bool ap_mantle_can_be_pushed(void);
 
 struct xy

@@ -573,7 +573,13 @@ static const struct ap_script ap_script_kill_boss = {
 static const struct ap_script ap_script_push_mantle = {
     .start_item = -1, .type = SCRIPT_PUSH, .name = "push mantle",
 };
-static const struct ap_script * const ap_kill_scripts[] = { &ap_script_kill_key, &ap_script_kill_boss, &ap_script_push_mantle };
+// A lever that opens the room's shutters (sprite 0x04, the "good" one; 0x06 drops bombs or
+// snakes instead). The game starts the pull while Link touches it from below with A and down held
+// (PullSwitch_HandleDownPulling) and then plays it out by itself.
+static const struct ap_script ap_script_pull_lever = {
+    .start_item = -1, .type = SCRIPT_PULL, .name = "pull lever",
+};
+static const struct ap_script * const ap_kill_scripts[] = { &ap_script_kill_key, &ap_script_kill_boss, &ap_script_push_mantle, &ap_script_pull_lever };
 
 static bool
 ap_sprite_is_boss(uint8_t type) {
@@ -675,6 +681,34 @@ ap_screen_add_push_node(void) {
     ap_goal_renew(GOAL_SCRIPT, ap_screen_add_kill_node(screen, &ap_script_push_mantle, at));
 }
 
+// The slot of a lever not pulled yet in the room Link is in, or -1.
+int
+ap_lever_to_pull(void) {
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprites[i].active && ap_sprites[i].type == AP_SPRITE_LEVER && ap_ram.sprite_graphics[i] == 0)
+            return (int) i;
+    }
+    return -1;
+}
+
+// A lever gets a goal. Its node is the floor right below it, where Link walks up into it.
+static void
+ap_screen_add_pull_node(void) {
+    int i = ap_lever_to_pull();
+    if (i < 0)
+        return;
+    struct ap_screen * screen = map_screens[XYMAPSCREEN(ap_sprites[i].tl)];
+    if (screen == NULL)
+        return;
+    struct xy at = XY((ap_sprites[i].tl.x + ap_sprites[i].br.x - 15) / 2, ap_sprites[i].br.y + 1);
+    at = XYOP1(at, & ~7);
+    for (int step = 0; step < 6; step++, at.y += 8) {
+        if (ap_map_attr(at) == 0 && ap_map_attr(XYOP2(at, +, XY(15, 15))) == 0)
+            break;
+    }
+    ap_screen_add_kill_node(screen, &ap_script_pull_lever, at);
+}
+
 // Floor Link can stand on and walk back to: bare floor, or the shallow water that covers the whole
 // floor of a sewer room (the key rat's room has no bare floor at all).
 static bool
@@ -723,6 +757,7 @@ ap_map_add_kill_nodes_to_screen(struct ap_screen * screen) {
     if (!XYIN(link, screen->tl, screen->br))
         return;
     ap_screen_add_push_node();
+    ap_screen_add_pull_node();
     if (!ap_floor_near(screen, &link))
         return;
 
