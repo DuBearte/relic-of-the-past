@@ -9,6 +9,7 @@ const CHEST_ROOM_PATIENCE = 10;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const PASSED_OVER = 2;
 const SAME_STEP_LIMIT = 4;
+const GIVEN_UP_TWICE = 2;
 
 const createBackoff = () => {
   const entries = new Map();
@@ -17,6 +18,7 @@ const createBackoff = () => {
   return {
     tick: () => { clock++; },
     ready: () => clock >= resumeAt,
+    fails: (id) => entries.get(id)?.fails ?? 0,
     skipped: (id) => {
       const entry = entries.get(id);
       return entry !== undefined && clock < entry.at + RETRY_AFTER_CHUNKS * 2 ** (entry.fails - 1);
@@ -43,7 +45,19 @@ const pick = (ctx, me) => {
   const { brain, mod, call, log, readState, candidates, steer, goToTarget } = ctx;
   const state = readState(brain, mod, call);
   me.options = candidates(brain, state, me.backoff.skipped);
-  me.current = goToTarget(brain, call, log, me.options) ?? steer({ brain, call, log, blocked: me.blocked }, me.options);
+  if (process.env.BOT_BRAIN_DEBUG) log(`[brain] DBG options from ${state.from}: ${me.options.slice(0, 14).map((o) => `${o.check.name}/s${o.sphere}/c${o.cost}`).join(', ')} (of ${me.options.length})`);
+  // Candidates given up twice or more wait behind the rest (once is common and often works on the
+  // second go: the Eastern Palace Big Key). Without this a
+  // chest already in the bot's map that keeps failing (Blind's Hideout behind its pots) is taken
+  // again each time its pause ends, ahead of every chest that still needs steering toward, and
+  // the Eastern Palace never gets a turn on a fresh save.
+  const fresh = me.options.filter((o) => me.backoff.fails(o.check.id) < GIVEN_UP_TWICE);
+  const tried = me.options.filter((o) => me.backoff.fails(o.check.id) >= GIVEN_UP_TWICE);
+  me.current = null;
+  for (const group of [fresh, tried]) {
+    me.current = goToTarget(brain, call, log, group) ?? steer({ brain, call, log, blocked: me.blocked }, group);
+    if (me.current) break;
+  }
   me.chunks = 0;
   me.newRooms = 0;
   me.roomChunks = 0;
