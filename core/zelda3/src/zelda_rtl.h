@@ -69,6 +69,8 @@ enum {
 };
 
 void SaveLoadSlot(int cmd, int which);
+bool ZeldaIsReplaying(void);
+bool ZeldaReplayRefChained(int which);
 void ZeldaWriteSram();
 void ZeldaReadSram();
 

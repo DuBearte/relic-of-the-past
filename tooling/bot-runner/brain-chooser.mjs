@@ -9,6 +9,9 @@ const CHEST_ROOM_PATIENCE = 10;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const PASSED_OVER = 2;
 const SAME_STEP_LIMIT = 4;
+const GIVEN_UP_TWICE = 2;
+const KNOWN_FIRST_WITHIN = 3;
+const KNOWN_FIRST_UP_TO = 8;
 
 const createBackoff = () => {
   const entries = new Map();
@@ -17,12 +20,14 @@ const createBackoff = () => {
   return {
     tick: () => { clock++; },
     ready: () => clock >= resumeAt,
+    fails: (id) => entries.get(id)?.fails ?? 0,
+    refused: (id) => entries.get(id)?.refused === true,
     skipped: (id) => {
       const entry = entries.get(id);
       return entry !== undefined && clock < entry.at + RETRY_AFTER_CHUNKS * 2 ** (entry.fails - 1);
     },
-    fail: (id) => {
-      entries.set(id, { at: clock, fails: (entries.get(id)?.fails ?? 0) + 1 });
+    fail: (id, refused = false) => {
+      entries.set(id, { at: clock, fails: (entries.get(id)?.fails ?? 0) + 1, refused: refused || entries.get(id)?.refused === true });
       resumeAt = clock + EXPLORE_AFTER_GIVING_UP;
     },
   };
@@ -43,7 +48,31 @@ const pick = (ctx, me) => {
   const { brain, mod, call, log, readState, candidates, steer, goToTarget } = ctx;
   const state = readState(brain, mod, call);
   me.options = candidates(brain, state, me.backoff.skipped);
-  me.current = goToTarget(brain, call, log, me.options) ?? steer({ brain, call, log, blocked: me.blocked }, me.options);
+  if (process.env.BOT_BRAIN_DEBUG) log(`[brain] DBG options from ${state.from}: ${me.options.slice(0, 14).map((o) => `${o.check.name}/s${o.sphere}/c${o.cost}`).join(', ')} (of ${me.options.length})`);
+  // Candidates the bot itself refused (it stood on the chest's screen and its walk failed until it
+  // dropped the goal) or that were given up twice wait behind the rest. A single give-up for
+  // lack of time is common and often works on the second go (the Eastern Palace Big Key). Without
+  // this a chest already in the bot's map that keeps failing (Blind's Hideout behind its blocks)
+  // is taken again each time its pause ends, ahead of every chest that still needs steering
+  // toward, and the Eastern Palace never gets a turn on a fresh save.
+  const behind = (o) => me.backoff.refused(o.check.id) || me.backoff.fails(o.check.id) >= GIVEN_UP_TWICE;
+  const fresh = me.options.filter((o) => !behind(o));
+  const tried = me.options.filter(behind);
+  me.current = null;
+  for (const group of [fresh, tried]) {
+    // A chest already in the bot's map goes first only while it is about as near as the nearest
+    // candidate and not a long walk; past that the candidates go in order, known or not.
+    // Otherwise Link, standing near the Eastern Palace, walks ten screens back to a known chest
+    // in Kakariko.
+    const first = group[0]?.cost ?? 0;
+    const near = group.filter((o) => o.cost <= first || (o.cost <= first + KNOWN_FIRST_WITHIN && o.cost <= KNOWN_FIRST_UP_TO));
+    me.current = goToTarget(brain, call, log, near);
+    for (const option of group) {
+      if (me.current) break;
+      me.current = goToTarget(brain, call, log, [option]) ?? steer({ brain, call, log, blocked: me.blocked }, [option]);
+    }
+    if (me.current) break;
+  }
   me.chunks = 0;
   me.newRooms = 0;
   me.roomChunks = 0;
@@ -105,7 +134,10 @@ const settle = (ctx, me) => {
   const status = ctx.call('WasmBotGoToActive');
   if (status === PASSED_OVER && exploringNewRoom(ctx, me)) return false;
   if (status !== 0) return stillWorking(ctx, me, status) ? false : giveUp(ctx, me);
-  if (!me.current.steering && !ctx.readState(ctx.brain, ctx.mod, ctx.call).done.has(me.current.id)) me.backoff.fail(me.current.id);
+  if (!me.current.steering && !ctx.readState(ctx.brain, ctx.mod, ctx.call).done.has(me.current.id)) {
+    ctx.log(`[brain] the bot dropped ${me.current.name} itself`);
+    me.backoff.fail(me.current.id, true);
+  }
   return true;
 };
 
