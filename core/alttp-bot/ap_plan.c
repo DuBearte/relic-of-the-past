@@ -691,14 +691,20 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         case 0:
             // Zelda's text in the cell runs for several boxes before she follows, and so does
             // Sahasrahla's before he hands over the boots
-            task->timeout = task->node->sprite_type == 0x76 || task->node->sprite_type == 0x16 ? 900 : 64;
+            task->timeout = task->node->sprite_type == 0x76 || task->node->sprite_type == 0x16 || task->node->sprite_type == 0x3B ? 900 : 64;
             recving_before = *ap_ram.recving_item;
             task->state++;
         case 1:
             // Walk at the NPC and face it: the game only starts the talk on contact, facing it.
             // (Sahasrahla is not solid: Link came out above him and, pressing Up, walked away.)
             // Only for him: Zelda and Link's uncle are talked to from below, as before.
-            if (task->node->sprite_type == 0x16) {
+            if (task->node->sprite_type == 0x3B) {
+                // A dash item (the Library book on its shelf): it falls when Link, facing up below
+                // it, bonks the wall in a dash (zelda3 Sprite_BookOfMudora); touching it then gives it.
+                // A held (not tapped) with the boots is the dash.
+                JOYPAD_SET(UP);
+                JOYPAD_SET(A);
+            } else if (task->node->sprite_type == 0x16) {
                 struct xy at = ap_link_xy();
                 int dx = (task->node->tl.x + task->node->br.x) / 2 - (at.x + 8);
                 int dy = (task->node->tl.y + task->node->br.y) / 2 - (at.y + 8);
@@ -708,7 +714,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             } else {
                 JOYPAD_SET(UP);
             }
-            JOYPAD_MASH(A, 1);
+            if (task->node->sprite_type != 0x3B) JOYPAD_MASH(A, 1);
             if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2 || *ap_ram.recving_item != recving_before) {
                 // Holding item (uncle)
                 LOGB("holding item");

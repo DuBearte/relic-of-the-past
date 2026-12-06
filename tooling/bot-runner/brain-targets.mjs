@@ -5,7 +5,11 @@ const GAME_ROOM_OW = 0x8000;
 const UNROUTED_COST = 1000;
 
 const isChest = (c) => c.gameId?.roomId !== undefined && c.gameId?.chestIndex !== undefined;
-const isNpc = (c) => c.kind === 'npc' && c.gameId?.spriteType !== undefined;
+// The Library book lies on a shelf as a dash item (sprite 0x3b): the bot dashes into it like
+// walking up to an NPC (TASK_TALK_NPC). Its record has no sprite type of its own.
+const DASH_ITEMS = { 'check-055': 0x3b };
+const spriteOf = (c) => c.gameId?.spriteType ?? DASH_ITEMS[c.id];
+const isNpc = (c) => (c.kind === 'npc' || DASH_ITEMS[c.id] !== undefined) && spriteOf(c) !== undefined;
 
 // A boss: no node to hand over; the brain steers along the route into the boss room and the bot's
 // own boss-room fight takes it from there (#25).
@@ -25,7 +29,7 @@ const handOffOf = (brain, check) => {
   if (isBoss(check)) return undefined;
   if (isChest(check)) return { room: check.gameId.roomId, index: check.gameId.chestIndex, type: NODE_CHEST, what: `chest ${check.gameId.chestIndex}` };
   const room = gameRoomOf(brain.data.get('screen', check.screenId));
-  return room === undefined ? undefined : { room, index: check.gameId.spriteType, type: NODE_SPRITE, what: `NPC sprite ${check.gameId.spriteType.toString(16)}` };
+  return room === undefined ? undefined : { room, index: spriteOf(check), type: NODE_SPRITE, what: `NPC sprite ${spriteOf(check).toString(16)}` };
 };
 
 const goToTarget = (brain, call, log, options) => {
