@@ -508,7 +508,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             } else if (unlock_tag != NULL && unlock_tag->action == ROOM_ACTION_SWITCH_TOGGLE) {
                 // A goto that was under way walks its old targets after the unlock steps have
                 // replaced them; start it over so it plans its walk from the switch.
-                if (task->type == TASK_GOTO_POINT)
+                if (task->type == TASK_GOTO_POINT && ap_room_switch_per_door(screen->dungeon_room))
                     task->state = 0;
                 struct ap_task * new_task = ap_task_prepend(); 
                 if (task->type != TASK_GOTO_POINT) {
