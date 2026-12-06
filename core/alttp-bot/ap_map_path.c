@@ -830,6 +830,8 @@ ap_pathfind_node_distance(const struct ap_node * src, const struct ap_node * dst
     }
     assert(dst->type != NODE_NONE);
     //assert_bp(src->screen->distances_length > 0);
+    if (src->screen->distances_stale)
+        ap_map_screen_update_distances(src->screen);
     const struct ap_node_distance *dists = src->screen->distances;
     for (size_t i = 0; i < src->screen->distances_length; i++) {
         if (dists[i].src == src && dists[i].dst == dst) {

@@ -364,7 +364,11 @@ int ap_node_distance_cmp(const void *a, const void *b) {
     return memcmp(a, b, sizeof(struct ap_node_distance));
 }
 
+// While set, ap_update_map_screen marks the screen's distances stale instead of recomputing them.
+bool ap_map_defer_distances = false;
+
 void ap_map_screen_update_distances(struct ap_screen * screen) {
+    screen->distances_stale = false;
     size_t n_transition_nodes = 0;
     size_t n_other_nodes = 0;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
@@ -464,9 +468,12 @@ create_screens(struct xy tl, struct xy br, bool with_sprites) {
 
         }
 
+        // 32-bit steps: a cell ending at 0xFFFF would wrap a 16-bit counter and loop forever (#153).
         struct xy xy;
-        for (xy.y = cell_tl.y; xy.y < cell_br.y; xy.y += 0x100) {
-            for (xy.x = cell_tl.x; xy.x < cell_br.x; xy.x += 0x100) {
+        for (uint32_t y = cell_tl.y; y < cell_br.y; y += 0x100) {
+            xy.y = (uint16_t) y;
+            for (uint32_t x = cell_tl.x; x < cell_br.x; x += 0x100) {
+                xy.x = (uint16_t) x;
                 map_screens[XYMAPSCREEN(xy)] = screen;
                 map_screen_mask_x[xy.x / 0x100] = true;
                 map_screen_mask_y[xy.y / 0x100] = true;
@@ -519,7 +526,10 @@ ap_update_map_screen(bool force)
     if (blocks_planned_for != screen && ap_blocks_plan(screen))
         blocks_planned_for = screen;
 
-    ap_map_screen_update_distances(screen);
+    if (ap_map_defer_distances)
+        screen->distances_stale = true;
+    else
+        ap_map_screen_update_distances(screen);
 
     //ap_graph_mark_done(&screen->graph);
     ap_sprites_print();
@@ -1580,6 +1590,12 @@ ap_map_record_transition_from(struct ap_node * src_node)
     struct xy dst_xy = ap_link_xy();
     struct xy dst_xy2 = XYOP1(dst_xy, +15);
     struct ap_screen * dst_screen = map_screens[XYMAPSCREEN(dst_xy)];
+    if (dst_screen == NULL) {
+        // Link's position names no screen yet (dropping into a top-row room he is above it, #153):
+        // reading a missing screen's node list never ended. Record the link on a later crossing.
+        LOGB("No screen at " PRIXYV " for the transition from %s", PRIXYVF(dst_xy), src_node->name);
+        return 0;
+    }
     assert(dst_screen != src_screen);
 
     // Find dst_node

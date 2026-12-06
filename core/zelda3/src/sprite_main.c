@@ -1084,24 +1084,24 @@ int GarnishAllocForce() {
 
 int GarnishAlloc() {
   int k = 29;
-  while (garnish_type[k] && k >= 0) k--;
+  while (k >= 0 && garnish_type[k]) k--;  // k first: the SNES loop stops at X < 0 (#153)
   return k;
 }
 
 int GarnishAllocLow() {
   int k = 14;
-  while (garnish_type[k] && k >= 0) k--;
+  while (k >= 0 && garnish_type[k]) k--;  // k first: the SNES loop stops at X < 0 (#153)
   return k;
 }
 
 int GarnishAllocLimit(int k) {
-  while (garnish_type[k] && k >= 0) k--;
+  while (k >= 0 && garnish_type[k]) k--;  // k first: the SNES loop stops at X < 0 (#153)
   return k;
 }
 
 int GarnishAllocOverwriteOldLow() {
   int k = 14;
-  while (garnish_type[k] && k >= 0) k--;
+  while (k >= 0 && garnish_type[k]) k--;  // k first: the SNES loop stops at X < 0 (#153)
   if (k < 0) {
     if (sign8(--byte_7E0FF8))
       byte_7E0FF8 = 14;
@@ -1112,7 +1112,7 @@ int GarnishAllocOverwriteOldLow() {
 
 int GarnishAllocOverwriteOld() {
   int k = 29;
-  while (garnish_type[k] && k >= 0) k--;
+  while (k >= 0 && garnish_type[k]) k--;  // k first: the SNES loop stops at X < 0 (#153)
   if (k < 0) {
     if (sign8(--byte_7E0FF8))
       byte_7E0FF8 = 29;
