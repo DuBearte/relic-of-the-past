@@ -6,6 +6,7 @@ import { cpus, homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASELINE, METRICS, judge, readBaseline, updateBaseline } from './check-baseline.mjs';
+import { checkLadders, raiseLadders } from './check-ladders.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUNNER = join(here, 'run-bot.mjs');
@@ -198,11 +199,12 @@ const main = async () => {
     const tag = { pass: 'PASS', fail: 'FAIL', new: 'NEW ', skip: 'SKIP', error: 'ERR ' }[res.status];
     console.log(`${tag} ${runs[i].name.padEnd(12)} ${summary(res)}${res.note ? `  ${res.note}` : ''}`);
   });
-  const same = opts.only ? [] : await determinism(opts, rows);
+  const [same, ladders] = opts.only ? [[], []] : await Promise.all([determinism(opts, rows), checkLadders()]);
+  same.push(...ladders);
   for (const res of same) console.log(`${{ pass: 'PASS', fail: 'FAIL', skip: 'SKIP', error: 'ERR ' }[res.status]} ${res.name.padEnd(12)} ${res.note}`);
   const count = (s) => [...results, ...same].filter((r) => r.status === s).length;
   console.log(`bot:check: ${count('pass')} passed, ${count('fail')} failed, ${count('new')} without a baseline, ${count('skip')} skipped, ${count('error')} errors, in ${Math.round((Date.now() - began) / 1000)} s`);
-  if (opts.update) { updateBaseline(rows, results, runs); console.log(`updated ${BASELINE}`); }
+  if (opts.update) { updateBaseline(rows, results, runs); raiseLadders(ladders); console.log(`updated ${BASELINE} and check-ladders.txt`); }
   console.log(ladderHeadline());
   if (count('error') > 0) process.exit(2);
   process.exit(count('fail') > 0 ? 1 : 0);
