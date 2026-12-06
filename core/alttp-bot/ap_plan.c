@@ -1398,6 +1398,7 @@ ap_goal_fail(struct ap_goal * goal)
 // Whether the goal asked for with ap_plan_goto had its "no path" checked against fresh distances.
 static bool ap_forced_goal_rechecked = false;
 
+static void ap_complete_start_door(struct ap_screen * link_screen);
 static void
 ap_goal_evaluate()
 {
@@ -1411,6 +1412,7 @@ ap_goal_evaluate()
         return;
     if (link_screen != NULL && link_screen->distances_stale)
         ap_map_screen_update_distances(link_screen);
+    ap_complete_start_door(link_screen);
     ap_print_goals(false);
 
 retry_new_goal:;
@@ -1831,9 +1833,37 @@ done:;
     INFO("Plan: %s via %s (%d)", goal_name, task_name, task_timeout);
 }
 
+static bool ap_start_door_checked = false;
+
 void
 ap_plan_init()
 {
+    ap_start_door_checked = false;
+}
+
+// A run that starts mid-room (a checkpoint, a loaded state) has Link standing in the doorway he
+// would have come in through, but the bot never saw him cross it, so its explore goal stays open
+// and, being the nearest, walks him straight back out. A real entry crosses it and completes it
+// (#171: from the Eastern Palace checkpoint this skipped the pot over the entrance switch).
+static void
+ap_complete_start_door(struct ap_screen * link_screen)
+{
+    if (ap_start_door_checked || link_screen == NULL)
+        return;
+    ap_start_door_checked = true;
+    struct xy link = ap_link_xy();
+    for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
+        struct ap_node * node = goal->node;
+        if (goal->type != GOAL_EXPLORE || node == NULL || node->screen != link_screen ||
+                node->type != NODE_TRANSITION || node->adjacent_node != NULL)
+            continue;
+        if (!XYIN(link, XYOP1(node->tl, - 16), XYOP1(node->br, + 16)))
+            continue;
+        LOGB("Link starts in doorway %s: counting it as explored", node->name);
+        struct ap_goal * g = goal;
+        goal = goal->prev;
+        ap_goal_complete(g);
+    }
 }
 
 struct goto_search {
