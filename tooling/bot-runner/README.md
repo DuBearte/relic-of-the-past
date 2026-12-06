@@ -110,7 +110,17 @@ does the bot get through the game? It plays one long headless run and ends with 
 Options: `--frames N` (default 300000), `--from <checkpoint>` (start from `DATA/bot/checkpoints/<name>.sav`;
 rungs the checkpoint's items already satisfy count as held), `--cheat NAME=on` (reported as a cheat run,
 never the headline), `--stall N` (frames without a new rung or check before stopping, default 36000),
-`--deaths N` (default 3), `--out DIR`, `--record`.
+`--deaths N` (default 3), `--out DIR`, `--record`, `--video FILE|auto`, `--video-every N`.
+
+### Watching a run (`--video`, #144)
+
+`pnpm bot:ladder --video auto` (also with `--from`) saves the run as an mp4 that plays on a phone:
+`auto` writes `DATA/bot/videos/ladder-<checkpoint or fresh>-<time>.mp4`
+(`~/.config/relic-of-the-past/Data/bot/videos/`), or give a file. It keeps one frame in `--video-every`
+(default 30) at 30 fps, so the video runs at 15x and a full 300,000-frame run is about 5.5 minutes.
+The picture is the middle 16:9 of the wide view, scaled 3x; a caption line shows the frame, the speed,
+the rungs held, checks and deaths, and the last 6 s hold the stop line. Needs `ffmpeg` (with libass) on
+the PATH. A video is made from the ROM: never commit one. Runs without `--video` are unchanged.
 
 ### The rungs
 

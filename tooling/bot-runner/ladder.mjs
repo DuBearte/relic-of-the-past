@@ -6,6 +6,7 @@ import { startBrain } from './brain.mjs';
 import { boot } from './checkpoints.mjs';
 import { LADDER } from './ladder.data.mjs';
 import { parseArgs } from './ladder-args.mjs';
+import { defaultVideoPath, startVideo } from './ladder-video.mjs';
 import { MEMFS, loadCore, resolveInputs, setCheat, stageFiles } from './run-bot.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -114,16 +115,19 @@ const whyStopped = ({ run, brain, mod, opts, next }) => {
 };
 
 // Runs up to n frames in SLICE steps, counting each game over once. Returns the frames run.
+// With --video, the steps are --video-every frames long and each ends with a video frame.
 const runChunk = ({ call, ram, run, trace }, n) => {
   let done = 0;
+  const slice = run.video ? Math.min(SLICE, run.video.every) : SLICE;
   while (done < n) {
-    const k = call('WasmBotRunFrames', Math.min(SLICE, n - done));
+    const k = call('WasmBotRunFrames', Math.min(slice, n - done));
     if (k <= 0) break;
     done += k;
     const dead = ram.get(MODULE) === GAME_OVER;
     if (dead && !run.inGameOver) { run.deathsSinceProgress++; run.deaths++; run.lastDeath = run.where(); }
     run.inGameOver = dead;
     trace?.(run.frame + done);
+    run.video?.tick(run.frame + done, run.caption());
   }
   return done;
 };
@@ -147,6 +151,10 @@ const climb = ({ call, ram, brain, opts, run }) => {
   ladder.update();
   run.startRung = ladder.prefix();
   let checks = brain.readState().done.size;
+  run.caption = () => {
+    const n = ladder.prefix();
+    return `${n} of ${LADDER.length} (${n > 0 ? LADDER[n - 1].name : 'none'}) · ${checks} checks · ${run.deaths} deaths`;
+  };
   const step = { call, ram, run, trace: roomTracer(ram, brain, run.shot) };
   for (run.frame = 0; run.frame < opts.frames; run.frame += runChunk(step, Math.min(CHUNK, opts.frames - run.frame))) {
     brain.chooser.tick();
@@ -210,6 +218,8 @@ const main = async () => {
     writeFileSync(join(opts.out, `shot-${shots++}-${frame}.ppm`), Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), rgb]));
   };
   const run = { shot, lastProgress: 0, deathsSinceProgress: 0, deaths: 0, inGameOver: false, brainLines, where: () => whereNow(mod) };
+  const videoFile = opts.video === undefined ? undefined : (opts.video === 'auto' ? defaultVideoPath(opts.data, opts.from) : resolve(opts.video));
+  if (videoFile) run.video = startVideo({ mod, call, file: videoFile, every: opts.videoEvery });
   const start = whereNow(mod);
   console.log(`ladder: ${LADDER.length} rungs, ${opts.from ? `from checkpoint ${opts.from}` : 'fresh save'}, cheats ${opts.cheats.length > 0 ? opts.cheats.join(' ') : 'off'}, ${opts.frames} frames; start ${start}`);
   const began = Date.now();
@@ -226,6 +236,10 @@ const main = async () => {
   const fromRun = opts.from ? ` (from ${opts.from}, ${run.startRung} rungs held at the start)` : '';
   console.log(`ladder${cheatRun}${fromRun}: ${line}`);
   if (opts.record) { record(line); console.log(`recorded in ${RECORD}`); }
+  if (run.video) {
+    const v = await run.video.finish(line);
+    console.log(`video: ${v.file} (${v.seconds} s, ${v.speed}x, one frame in ${opts.videoEvery})`);
+  }
 };
 
 main().then(() => process.exit(0), (e) => { console.error(`ladder: ${e.message}`); process.exit(1); });
