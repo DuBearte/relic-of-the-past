@@ -259,6 +259,11 @@ ap_screen_commit_node(struct ap_screen * screen, struct ap_node ** new_node_p)
             continue;
         if (node->adjacent_direction != new_node->adjacent_direction)
             continue;
+        // A screen keeps one node for all its sprites and drops: each new one takes over the last
+        // one's node, and boss rooms rely on that (the heart container's node follows the falling
+        // pendant). Zelda in her cell is the exception: she is not the big key on the floor outside.
+        if (node->type == NODE_SPRITE && (node->sprite_type == 0x76) != (new_node->sprite_type == 0x76))
+            continue;
         if (node->type != NODE_SPRITE) {
             if (XYEQ(node->tl, new_node->tl) && XYEQ(node->br, new_node->br)) {
                 //assert_bp(node->tile_attr == new_node->tile_attr);
