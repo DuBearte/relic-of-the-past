@@ -1520,9 +1520,16 @@ ap_map_add_nodes_to_screen(struct ap_screen * screen) {
                 break;
             }
         }
-        assert(n_chests == 0 || chest_index != 168);
+        if (n_chests > 0 && chest_index == 168) {
+            // The room shows chests but none is in the ROM's chest table under this room id
+            // (Agahnim's Tower from its boss checkpoint, #155): keep the key blocks, skip the chests.
+            LOGB("Room %#x has %zu chests but none in the chest table; skipping them", *ap_ram.dungeon_room, n_chests);
+        }
+        const bool chests_unknown = n_chests > 0 && chest_index == 168;
 
         for (size_t i = 0; i < n_chests_and_keyblocks; i++) {
+            if (chests_unknown && i < n_chests)
+                continue;
             uint16_t chest_tilemap = ap_ram.room_chest_tilemaps[i];
             if (chest_tilemap == 0) {
                 LOG("Skipping chest with tilemap 0 (%zu)", i);
