@@ -36,6 +36,7 @@ const DARK_WORLD = 0x3ca;
 // to Agahnim's Tower is cut. A checkpoint with the Master Sword has cut it; without the bit the
 // barrier stands again outside the tower, and the bot slashes at it instead of walking out.
 const CASTLE_EVENTS = 0x29b;
+const OVERWORLD_STATE = 0x280;
 const BARRIER_CUT = 0x20;
 const HEART = 8;
 const UNCLE_GONE_AND_ZELDA_SAFE = 0x14;
@@ -116,8 +117,13 @@ const giveItems = (ram, cp) => {
   ram.set(SRAM + DARK_WORLD, cp.darkworld ? DARK_WORLD_FLAG : 0);
   if ((items.sword ?? 0) >= 2) ram.set(SRAM + CASTLE_EVENTS, ram.get(SRAM + CASTLE_EVENTS) | BARRIER_CUT);
   ram.set16(SRAM + BIG_KEYS, bigKeyBits(cp));
+  // Entrances already opened on the way here (Kiki's door at the Palace of Darkness): without the
+  // flag the brain's logic counts the dungeon Link stands in as shut (#32).
+  for (const [area, mask] of cp.opened ?? []) ram.set(SRAM + OVERWORLD_STATE + area, ram.get(SRAM + OVERWORLD_STATE + area) | mask);
   ram.set16(SRAM + RUPEES_SHOWN, items.rupees ?? 0);
   ram.set16(SRAM + RUPEES, items.rupees ?? 0);
+  // Room save words (opened chests 0x10 << index, beaten boss 0x800) for a dungeon already done.
+  for (const [room, word] of Object.entries(cp.rooms ?? {})) ram.set16(SRAM + Number(room) * 2, word);
 };
 
 const enterDungeon = (core, room) => {

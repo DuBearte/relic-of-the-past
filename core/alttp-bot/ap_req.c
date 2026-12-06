@@ -64,7 +64,7 @@ void ap_req_update() {
         // XXX how to handle this across dungeons
         reqmask_set(&current_reqmask, REQUIREMENT_KEY);
     }
-    if (*ap_ram.sram_pendants & 0x01) {
+    if (*ap_ram.sram_pendants & 0x04) { // green is bit 2 (red, the Tower of Hera's, is bit 0)
         reqmask_set(&current_reqmask, REQUIREMENT_GREEN_PENDANT);
     }
     if ((*ap_ram.sram_pendants & 0x07) == 0x07) {
