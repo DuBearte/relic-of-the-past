@@ -187,6 +187,36 @@ ap_hook_find_hop(struct point_state * base, int stride, struct xy grid, struct x
 #undef ST
 
 
+// People (the priest, Zelda) stop Link with a touch box of 8 by 8 at his feet, not with his whole
+// body, so the rows right above and below them are walkable. The search keeps its usual margin
+// around them except in one place: when Link has brought Zelda into the Sanctuary by its back door,
+// she and the priest stand under that door, and the one row between them and the wall is the way
+// out of the doorway. So from the moment Link stands in a doorway right above Zelda (within
+// AP_PEOPLE_THIN_REACH pixels; she is a sprite only when she is not his follower) until he is no
+// longer above her, people get their touch boxes only.
+#define AP_PEOPLE_THIN_REACH 40
+static bool
+ap_path_people_thin(const struct ap_screen * searched) {
+    // Latched from the doorway on: the walk out of it must be planned the same way at every step.
+    static const struct ap_screen * since_doorway = NULL;
+    struct xy link = ap_link_xy();
+    const struct ap_screen * link_screen = map_screens[XYMAPSCREEN(link)];
+    bool above_her = false;
+    for (size_t i = 0; link_screen != NULL && i < ARRAYLEN(ap_sprites); i++) {
+        if (!ap_sprites[i].active || ap_sprites[i].type != AP_SPRITE_ZELDA || ap_sprites[i].state == 0)
+            continue;
+        int above = ap_sprites[i].hitbox_tl.y - link.y;
+        int aside = ABS(ap_sprites[i].hitbox_tl.x - link.x);
+        if (above > 0 && above <= AP_PEOPLE_THIN_REACH && aside <= AP_PEOPLE_THIN_REACH)
+            above_her = true;
+    }
+    if (!above_her || since_doorway != link_screen)
+        since_doorway = NULL;
+    if (above_her && (ap_map_attr(link) & 0xf0) == 0x80)
+        since_doorway = link_screen;
+    return since_doorway != NULL && searched == since_doorway;
+}
+
 int
 ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy destination_tl, struct xy destination_br, bool commit)
 {
@@ -194,6 +224,9 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
         ap_set_targets(0);
         ap_update_map_screen(true);
     }
+    // (after the update above: it is what fills in the sprites for this frame)
+    const bool path_people_thin = ap_path_people_thin(screen != NULL ? screen : map_screens[XYMAPSCREEN(start_xy)]);
+
 
     if (screen == NULL) {
         screen = map_screens[XYMAPSCREEN(start_xy)];
@@ -478,6 +511,12 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 hb_br = XYOP1(hb_br, / 8);
                 hb_tl = XYOP1(hb_tl, -1);
                 hb_br = XYOP1(hb_br, +1);
+                if (ap_sprites[i].type == AP_SPRITE_PRIEST || ap_sprites[i].type == AP_SPRITE_ZELDA) {
+                    if (path_people_thin) {
+                        hb_tl.y = (ap_sprites[i].hitbox_tl.y - screen->tl.y) / 8;
+                        hb_br.y = (ap_sprites[i].hitbox_br.y - screen->tl.y) / 8;
+                    }
+                }
                 if (ap_sprites[i].type == AP_SPRITE_MANTLE) {
                     // The mantle hangs on the wall and only its lower edge reaches over the floor.
                     // No spare row below it: the row under its edge is the only way along the

@@ -72,6 +72,7 @@ ap_goal_renew(enum ap_goal_type type, struct ap_node * node);
     X(SCRIPT_KILLALL) \
     X(SCRIPT_KILLDROPS) \
     X(SCRIPT_PUSH) \
+    X(SCRIPT_PULL) \
     X(BOMB) \
     X(HOOKSHOT) \
     X(COLLECT_DROP) \

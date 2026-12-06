@@ -91,6 +91,7 @@ extern bool ap_manual_mode;
     X(sprite_lower_level,   uint8_t,   0x7E0F20)   \
     X(sprite_hitbox_idx,    uint8_t,   0x7E0F60)   \
     X(sprite_g,             uint8_t,   0x7E0ED0)   \
+    X(sprite_graphics,      uint8_t,   0x7E0DC0)   \
     X(overlord_types,       uint8_t,   0x7E0B00)   \
     X(overlord_timers,      uint8_t,   0x7E0B28)   \
     X(ancillia_bf0,         uint8_t,   0x7E0BF0)   \

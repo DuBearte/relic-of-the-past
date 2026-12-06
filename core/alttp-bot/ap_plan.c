@@ -8,6 +8,8 @@
 #define AP_PAST_FAIL_PENALTY 3000
 #define AP_KILL_PATH_RETRY_FRAMES 60
 #define AP_MANTLE_PUSH_TURNS 900   // the slide takes about 290 frames of pushing
+#define AP_LEVER_PULL_TURNS 480
+#define AP_LEVER_CYCLE 60          // walk up into the lever for a third of it, then pull
 // How long a boss-room fight waits for a boss (or heart container) to show up (roadmap 15, #24).
 #define AP_BOSS_WAIT_FRAMES 600 // a fight keeps trying to path to its enemy this long
 #define AP_PAST_FAIL_MAX_RUNS 3
@@ -70,6 +72,11 @@ goal_is_follower(const struct ap_goal * goal) {
 static bool
 goal_is_push(const struct ap_goal * goal) {
     return goal->type == GOAL_SCRIPT && goal->node != NULL && goal->node->script->type == SCRIPT_PUSH;
+}
+
+static bool
+goal_is_pull(const struct ap_goal * goal) {
+    return goal->type == GOAL_SCRIPT && goal->node != NULL && goal->node->script->type == SCRIPT_PULL;
 }
 
 // A check the host picks (ap_plan_host_picks_checks): the bot leaves it alone until it is asked for.
@@ -273,6 +280,7 @@ ap_print_task(const struct ap_task * task)
     case TASK_SCRIPT_KILLALL:
     case TASK_SCRIPT_KILLDROPS:
     case TASK_SCRIPT_PUSH:
+    case TASK_SCRIPT_PULL:
         if (task->node != NULL) {
             buf += sprintf(buf, " [script=%s start_tl=" PRIXYV "]", task->node->script->name, PRIXYVF(task->node->script->start_tl));
         }
@@ -603,7 +611,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (task->state == 2) { JOYPAD_SET(A); task->state = 3; }
             else { JOYPAD_CLEAR(A); task->state = 2; }
             if (*ap_ram.item_recv_method == 1) {
-                ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
+                // A chest past its area's slot count (the Sanctuary's, fifth in the sewers' four)
+                // has no item slot to book the find on; the chest is opened all the same.
+                if (task->node->item_loc != NULL) ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
                 task->timeout = 64;
                 task->state = 4;
             }
@@ -887,6 +897,29 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (rc != RC_INPR) return rc;
         }
         break;
+    case TASK_SCRIPT_PULL:;
+        // Link stands below the lever. The game starts the pull on a frame he touches it with A
+        // and down held, and he touches it on one pixel row only: walk up into it, grab with A
+        // (so down no longer walks him off that row), then add down. Repeated if it did not take.
+        int lever = ap_lever_to_pull();
+        if (lever < 0) {
+            LOGB("Lever pulled");
+            return RC_DONE;
+        }
+        if (task->state == 0) {
+            task->timeout = AP_LEVER_PULL_TURNS;
+            task->state = 1;
+            task->wait = 0;
+        }
+        int turn = task->wait++ % AP_LEVER_CYCLE;
+        if (turn < AP_LEVER_CYCLE / 3) {
+            JOYPAD_SET(UP);
+        } else {
+            JOYPAD_SET(A);
+            if (turn >= AP_LEVER_CYCLE / 2)
+                JOYPAD_SET(DOWN);
+        }
+        break;
     case TASK_SCRIPT_PUSH:;
         // Link stands left of the mantle: hold right until the game has slid it all the way. It
         // moves only while he walks straight into it at full speed, so nothing else is pressed.
@@ -1134,6 +1167,13 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         if (goal_is_follower(goal) && (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2)) return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_SCRIPT:
+        // A lever to pull: done once it is down.
+        if (goal_is_pull(goal) && goal->node->screen->dungeon_room == screen->dungeon_room && ap_lever_to_pull() < 0)
+            return GOAL_SCORE_COMPLETE;
+        // ... and only worth pulling from its own room: it opens that room's shutters, and from
+        // the far side of them Link would walk back through just to pull it.
+        if (goal_is_pull(goal) && goal->node->screen->dungeon_room != screen->dungeon_room)
+            return GOAL_SCORE_GT_LIMIT;
         // A mantle to push: done once it stands aside, and nothing to do in the room without it.
         if (goal_is_push(goal) && goal->node->screen->dungeon_room == screen->dungeon_room && ap_mantle_to_push() < 0)
             return GOAL_SCORE_COMPLETE;
@@ -1284,6 +1324,9 @@ retry_new_goal:;
                 && goal->node->screen->dungeon_room == link_screen->dungeon_room) {
             follower_here = goal;
         }
+        if (goal_is_pull(goal) && link_screen != NULL && goal->node->screen == link_screen) {
+            follower_here = goal;
+        }
         if (score < min_score) {
             min_score = score;
             min_goal = goal;
@@ -1336,7 +1379,7 @@ retry_new_goal:;
     }
     // A follower waiting in the room Link stands in is fetched before the host's next request:
     // the request would walk him out, and nothing brings him back for her. The same goes for a
-    // mantle he can push with her: the way on is behind it.
+    // mantle he can push with her, and for a lever on his screen: the way on is behind them.
     if (follower_here != NULL) min_goal = follower_here;
     ap_active_goal = min_goal;
     if (min_goal == NULL && _ap_goal_dropped.next != &_ap_goal_dropped
@@ -1480,6 +1523,7 @@ retry_new_goal:;
         case SCRIPT_KILLALL: task->type = TASK_SCRIPT_KILLALL; break;
         case SCRIPT_KILLDROPS: task->type = TASK_SCRIPT_KILLDROPS; break;
         case SCRIPT_PUSH: task->type = TASK_SCRIPT_PUSH; break;
+        case SCRIPT_PULL: task->type = TASK_SCRIPT_PULL; break;
         default: assert(0);
         }
         snprintf(task->name, sizeof task->name, "script");
