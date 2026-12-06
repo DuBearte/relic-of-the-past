@@ -203,6 +203,8 @@ underworld room, and prints what doesn't match, grouped by kind:
   the collision grids (or a walk) to settle.
 - `missing`: the core has a door, staircase, pit or warp between two rooms the data knows, but the
   data has no exitable connection for it.
+- `conditional-pit`: a `hole` to the room the header's pit slot names, in a room with no pit tile yet (a
+  floor that opens when bombed or that falls away). Real, just not visible in the grid.
 - `needs-walking-verifier`: a `stairs` or `teleport` link the core doesn't report. Some staircases
   between floors are missing from its stair scan, so these stay until a walk settles them.
 - `split-room`: one room given several screens with no link between them (#84).
