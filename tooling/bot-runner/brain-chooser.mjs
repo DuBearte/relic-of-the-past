@@ -130,7 +130,8 @@ const stillWorking = (ctx, me, status) => {
   // counts as work, not as wandering.
   const dungeon = me.options.find((o) => o.check.id === me.current.id)?.check.dungeonId;
   const inItsDungeon = dungeon !== undefined && ctx.dungeonAt(ctx.brain, ctx.readState(ctx.brain, ctx.mod, ctx.call).from) === dungeon;
-  me.chunks += status === 1 || inChestRoom(ctx, me) || inItsDungeon ? 1 : UNPLANNED_CHUNK_WEIGHT;
+  // Working on it inside its own dungeon (a fight for the key to its door) gets twice the time.
+  me.chunks += status === 1 && inItsDungeon ? 0.5 : status === 1 || inChestRoom(ctx, me) || inItsDungeon ? 1 : UNPLANNED_CHUNK_WEIGHT;
   if (me.chunks < GIVE_UP_AFTER_CHUNKS) return true;
   return status === PASSED_OVER && !me.current.steering && steerUnplanned(ctx, me);
 };

@@ -1894,11 +1894,17 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
             // indoors). Anywhere else the host does better with the step before this one; from
             // the Eastern Palace checkpoint this detour cost every chest of the dungeon.
             struct ap_node * way_in = *ap_ram.sram_tagalong == 1 ? goto_way_onto(q.found->screen) : NULL;
-            if (way_in == NULL)
+            // Link already stands on its screen, in a dungeon: what shuts the way is here (the
+            // Eastern Palace's room 0x99: the key for the staircase door is on an enemy in the
+            // room). Ask for it anyway; the bot does the room's other goals while it has no path.
+            bool here = XYINDOORS(q.found->screen->tl) && q.found->screen == ap_update_map_screen(false);
+            if (way_in == NULL && !here)
                 return -1;
-            LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
-            q.found = way_in;
-            q.found_leads = false;
+            if (way_in != NULL) {
+                LOGB("Going onto its screen through %s on %s", way_in->name, way_in->screen->name);
+                q.found = way_in;
+                q.found_leads = false;
+            }
         }
     }
     enum ap_goal_type type = GOAL_EXPLORE;
@@ -1931,8 +1937,12 @@ ap_plan_goto_active(void) {
 bool
 ap_plan_goto_working(void) {
     if (ap_forced_goal == NULL || ap_active_goal == NULL) return false;
+    // A script on the screen of the node asked for (kill the key carrier in the room of the
+    // locked door) is work on it as well.
     return ap_active_goal == ap_forced_goal ||
-        (ap_active_goal->type == GOAL_PICKUP && ap_pickup_serves_forced(ap_active_goal));
+        (ap_active_goal->type == GOAL_PICKUP && ap_pickup_serves_forced(ap_active_goal)) ||
+        (ap_active_goal->type == GOAL_SCRIPT && ap_active_goal->node != NULL && ap_forced_goal->node != NULL
+            && ap_active_goal->node->screen == ap_forced_goal->node->screen);
 }
 
 // Stop working on the node asked for with ap_plan_goto (the host gave up on it).
