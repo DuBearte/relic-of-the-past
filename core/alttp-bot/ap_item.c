@@ -398,7 +398,7 @@ ap_item_init() {
             assert(item_by_dungeon_item[item->dungeon][item->type] == NULL);
             item_by_dungeon_item[item->dungeon][item->type] = item;
         } else {
-            LOG("%zu %p", index, item);
+            LOG("%zu", index);
             assert(item_by_type[item->type] == NULL);
             item_by_type[item->type] = item;
         }
@@ -512,7 +512,7 @@ ap_item_loc_set_raw(struct ap_item_loc * item_loc, uint8_t recv_item) {
 void
 ap_item_loc_set_enum(struct ap_item_loc * item_loc, int item_type) {
     assert(item_loc != NULL);
-    LOGB("Set item: %zu %p %d", item_loc->index, item_loc, item_type);
+    LOGB("Set item: %zu %d", item_loc->index, item_type);
     assert(item_type > 0);
 
     if (item_loc->item != NULL) {
