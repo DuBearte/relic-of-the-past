@@ -161,7 +161,8 @@ pnpm bot:route --from ow:0x2c --to room:0x90 --items "Power Glove,Lamp"
 
 Screens are `screen-NNN`, `ow:<overworld area>`, `room:<underworld room>` or a screen name; items are
 names or `item-NNN`. `--keys none` stops assuming every small and big key; `--events` and `--checks`
-list story events and completed checks; `--json` prints the answer as JSON. The answer lists each
+list story events and completed checks; `--indoors` keeps the route under a roof (a step onto an
+overworld screen counts as blocked: Zelda leaves Link outdoors); `--json` prints the answer as JSON. The answer lists each
 crossing on the route and what it still needs: requirement tokens (`moonpearl`, `lift.2`, ...) and
 items from a connection's own `requirements`. The route needing the fewest blocked crossings wins.
 Answers are only as good as the dataset; see the gaps filed from roadmap item 7.

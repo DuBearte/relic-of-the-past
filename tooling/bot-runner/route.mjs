@@ -12,6 +12,7 @@ const parseArgs = (argv) => {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--json') { opts.json = true; continue; }
+    if (flag === '--indoors') { opts.indoors = true; continue; }
     const value = argv[++i];
     if (value === undefined) throw new Error(`${flag} needs a value`);
     const name = flag.replace(/^--/, '');
@@ -19,7 +20,7 @@ const parseArgs = (argv) => {
     else if (['--from', '--to', '--keys', '--save', '--slot'].includes(flag)) opts[name] = value;
     else throw new Error(`unknown option ${flag}`);
   }
-  if (!opts.save && (!opts.from || !opts.to)) throw new Error('usage: route.mjs --from SCREEN --to SCREEN [--items a,b] [--checks ...] [--events ...] [--keys all|none|held] [--save sram.dat [--slot N]] [--json]');
+  if (!opts.save && (!opts.from || !opts.to)) throw new Error('usage: route.mjs --from SCREEN --to SCREEN [--items a,b] [--checks ...] [--events ...] [--keys all|none|held] [--save sram.dat [--slot N]] [--indoors] [--json]');
   return opts;
 };
 
@@ -74,7 +75,7 @@ const printProgress = (data, save) => {
 };
 
 const routeQuery = (opts, items, save) => ({
-  from: opts.from, to: opts.to, items, events: opts.events,
+  from: opts.from, to: opts.to, items, events: opts.events, indoors: opts.indoors === true,
   checks: [...opts.checks, ...(save?.doneChecks ?? [])],
   ...(save && !opts.keysGiven ? { smallKeys: save.smallKeys, bigKeys: save.bigKeys } : { keys: opts.keys }),
 });

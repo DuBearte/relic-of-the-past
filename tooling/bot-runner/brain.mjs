@@ -32,9 +32,9 @@ const loadBrain = async (root) => {
 const whereRef = (where) => ((where & INDOORS) !== 0 ? `room:${where & 0xffff}` : `ow:${where & 0xff}`);
 
 
-const routeTo = (route, from, check, items) => {
+const routeTo = (route, state, check) => {
   try {
-    const answer = route.findRoute({ from, to: check.screenId, items, keys: 'all' });
+    const answer = route.findRoute({ from: state.from, to: check.screenId, items: state.items, keys: 'all', indoors: state.escorting, closed: state.closed });
     return answer.reachable ? answer : null;
   } catch {
     return null;
@@ -42,6 +42,29 @@ const routeTo = (route, from, check, items) => {
 };
 
 const RUPEES = 0xf362;
+
+// Zelda follows Link (the save's follower byte): outdoors she leaves him and waits in her cell
+// again, so routes stay under a roof until she is delivered.
+const FOLLOWER = 0xf3cc;
+const FOLLOWER_ZELDA = 1;
+
+const PROGRESS = 0xf3c5;
+const ZELDA_DELIVERED = 2;
+// The throne room's mantle covers the way down to the sewers until Zelda helps push it aside.
+const MANTLE_CONNECTIONS = ['connection-1376', 'connection-221'];
+
+const story = (mod, call) => {
+  const wram = call('WasmProbeWramPtr');
+  const escorting = wram !== 0 && mod.HEAPU8[wram + FOLLOWER] === FOLLOWER_ZELDA;
+  const mantleMoved = escorting || (wram !== 0 && mod.HEAPU8[wram + PROGRESS] >= ZELDA_DELIVERED);
+  return { escorting, delivered: wram === 0 || mod.HEAPU8[wram + PROGRESS] >= ZELDA_DELIVERED, closed: mantleMoved ? [] : MANTLE_CONNECTIONS };
+};
+
+// The opening: the Sanctuary is where Zelda is taken, so it is no target before she follows
+// Link, and the only one while she does.
+const SANCTUARY_CHECK = 'check-107';
+
+const fitsTheStory = (state, check) => state.delivered || state.escorting === (check.id === SANCTUARY_CHECK);
 
 const rupeesOf = (mod, call) => {
   const wram = call('WasmProbeWramPtr');
@@ -51,7 +74,7 @@ const rupeesOf = (mod, call) => {
 const readState = (brain, mod, call) => {
   const inv = brain.inventory.inventoryToItemSet(brain.inventory.parseInventoryBuffer(mod.HEAPU8, call('WasmGetInventoryState')));
   const done = brain.flags.readCompletedChecks(mod, inv) ?? new Set();
-  return { items: [...inv], done, from: whereRef(call('WasmBotWhere')), rupees: rupeesOf(mod, call) };
+  return { items: [...inv], done, from: whereRef(call('WasmBotWhere')), rupees: rupeesOf(mod, call), ...story(mod, call) };
 };
 
 const DARK_ROOMS_NEED_LIGHT = true;
@@ -67,8 +90,8 @@ const availableChecks = ({ logic }, state) => {
 const candidates = (brain, state, skipped) => {
   const open = availableChecks(brain, state);
   return targetChecks(brain.data)
-    .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state))
-    .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state.from, c, state.items) }))
+    .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state) && fitsTheStory(state, c))
+    .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state, c) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
 };

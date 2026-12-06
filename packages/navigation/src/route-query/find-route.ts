@@ -1,4 +1,5 @@
 /* @layer shared-game @kind logic */
+import { get } from '@rotp/game-data';
 import type { ScreenId } from '@rotp/game-data';
 import { buildAdjacency } from '../simulation/engine/traversal/build-adjacency';
 import type { Adjacency, ScreenEdge } from '../simulation/engine/traversal/traversal.type';
@@ -7,7 +8,7 @@ import { reachContextOf } from './reach-context-of';
 import { withAllKeys } from './with-all-keys';
 import { withHeldKeys } from './with-held-keys';
 import { resolveScreen } from './resolve-screen';
-import { BLOCKED_EDGE_COST } from './find-route.constants';
+import { BLOCKED_EDGE_COST, CLOSED_FOR_NOW, LEAVES_BUILDING } from './find-route.constants';
 import type { RouteAnswer, RouteQuery, RouteStep, Visit } from './route-query.type';
 
 let cachedAdjacency: Adjacency | undefined;
@@ -55,6 +56,8 @@ const search = (from: ScreenId, missingOf: (edge: ScreenEdge) => string[]): Map<
   return visits;
 };
 
+const leavesBuilding = (edge: ScreenEdge): boolean => get('screen', edge.to as never)?.gameId.roomIndex === undefined;
+
 const findRoute = (query: RouteQuery): RouteAnswer => {
   const from = resolveScreen(query.from);
   const to = resolveScreen(query.to);
@@ -63,7 +66,13 @@ const findRoute = (query: RouteQuery): RouteAnswer => {
   const ctx = reachContextOf(query, items, keys);
   const keyItems = keys === 'all' ? withAllKeys(items) : withHeldKeys(items, query);
   const have = { items: keys === 'none' ? items : keyItems, checks: new Set(query.checks ?? []) };
-  const visits = search(from, (edge) => edgeMissing(edge, ctx, have, keys));
+  const closed = new Set<string>(query.closed ?? []);
+  const missingOf = (edge: ScreenEdge): string[] => [
+    ...edgeMissing(edge, ctx, have, keys),
+    ...(query.indoors === true && leavesBuilding(edge) ? [LEAVES_BUILDING] : []),
+    ...(closed.has(edge.connection.id) ? [CLOSED_FOR_NOW] : []),
+  ];
+  const visits = search(from, missingOf);
   const connected = visits.has(to);
   const steps = connected ? stepsTo(visits, from, to) : [];
   const missing = [...new Set(steps.flatMap((s) => s.missing))];

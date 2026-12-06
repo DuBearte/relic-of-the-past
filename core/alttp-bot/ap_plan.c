@@ -81,7 +81,9 @@ ap_print_goals(bool no_limit)
     fprintf(f, "Goal list: (current index=%#x)\n", XYMAPSCREEN(ap_link_xy()));
     int max_score = GOAL_SCORE_GT_LIMIT;
     for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
-        int score = ap_goal_score(goal, max_score);
+        // A follower to fetch is never cut off by a nearer goal's score: she is fetched first when
+        // Link is in her room (ap_goal_evaluate), however the other goals score.
+        int score = ap_goal_score(goal, goal_is_follower(goal) ? GOAL_SCORE_GT_LIMIT : max_score);
         goal->last_score = score;
         char score_str[16];
         if (score == GOAL_SCORE_COMPLETE) {
@@ -601,7 +603,8 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2 || *ap_ram.recving_item) {
                 // Holding item (uncle)
                 LOGB("holding item");
-                ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
+                // Zelda's node holds no item; a stale "receiving" byte must not be booked on it.
+                if (task->node->item_loc != NULL) ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
                 task->timeout = 128;
                 task->state++;
             }
@@ -611,7 +614,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             }
             if (task->node->sprite_type == 0x76) {
                 // Zelda hands nothing over; she follows once her text is through
-                if (*ap_ram.sram_tagalong == 1) return RC_DONE;
+                if (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2) return RC_DONE;
             }
             break;
         case 2:
@@ -1062,7 +1065,8 @@ ap_goal_score(struct ap_goal * goal, int max_score)
     case GOAL_NPC:
         //score += 1000;
         // Zelda in her cell: done once she follows Link
-        if (goal_is_follower(goal) && *ap_ram.sram_tagalong == 1) return GOAL_SCORE_COMPLETE;
+        // ... or once she has been taken to the Sanctuary (the game's progress byte is 2 or more).
+        if (goal_is_follower(goal) && (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2)) return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_SCRIPT:
         break;
@@ -1179,7 +1183,7 @@ static bool ap_forced_goal_rechecked = false;
 static void
 ap_goal_evaluate()
 {
-    ap_update_map_screen(true);
+    struct ap_screen * link_screen = ap_update_map_screen(true);
     if (ap_active_goal == NULL && !ap_new_goals)
         return;
     ap_print_goals(false);
@@ -1187,6 +1191,7 @@ ap_goal_evaluate()
 retry_new_goal:;
     int min_score = INT_MAX;
     struct ap_goal * min_goal = NULL;
+    struct ap_goal * follower_here = NULL;
     for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
         int score = goal->last_score; // ap_goal_score(goal);
         if (score == GOAL_SCORE_COMPLETE) {
@@ -1202,6 +1207,10 @@ retry_new_goal:;
             continue;
         }
         assert(score >= 0);
+        if (goal_is_follower(goal) && goal->node != NULL
+                && goal->node->screen == link_screen) {
+            follower_here = goal;
+        }
         if (score < min_score) {
             min_score = score;
             min_goal = goal;
@@ -1223,6 +1232,9 @@ retry_new_goal:;
             LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
         }
     }
+    // A follower waiting in the room Link stands in is fetched before the host's next request:
+    // the request would walk him out, and nothing brings him back for her.
+    if (follower_here != NULL) min_goal = follower_here;
     ap_active_goal = min_goal;
     if (min_goal == NULL && _ap_goal_dropped.next != &_ap_goal_dropped
             && ap_goal_retry_round < AP_GOAL_RETRY_ROUNDS) {
@@ -1646,6 +1658,19 @@ ap_plan_goto_toward(uint16_t game_room, uint8_t game_index, uint8_t node_type, i
     if (q.found == NULL) {
         LOGB("No node with game id room %#x index %u type %u in the map", game_room, game_index, node_type);
         return -1;
+    }
+    // A way out the bot cannot walk to yet (a room it only knows from the prebuilt map) is refused,
+    // so the host tries the step before it now instead of waiting for this one to be given up.
+    if (q.found->type == NODE_TRANSITION && to_room >= 0 && ap_pathfind_node(q.found, false, INT_MAX) < 0) {
+        static uint32_t distances_at = UINT32_MAX;
+        if (distances_at != ap_frame) {
+            distances_at = ap_frame;
+            ap_map_update_all_distances();
+        }
+        if (ap_pathfind_node(q.found, false, INT_MAX) < 0) {
+            LOGB("No way yet to %s on %s (game room %#x index %u)", q.found->name, q.found->screen->name, game_room, game_index);
+            return -1;
+        }
     }
     enum ap_goal_type type = GOAL_EXPLORE;
     if (q.found->type == NODE_CHEST) type = GOAL_CHEST;
