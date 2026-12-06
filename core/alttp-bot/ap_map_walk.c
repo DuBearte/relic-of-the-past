@@ -117,30 +117,62 @@ ap_step_off_eyegore(uint16_t * joypad, struct xy link)
     return false;
 }
 
-static bool
-ap_throw_at_eyegore(uint16_t * joypad, struct xy link)
+// Line up with an Eyegore, come near enough to wake it, face it, and press `button` (a thrown
+// pot, an arrow) once its eye is open. Takes over the joypad.
+static void
+ap_aim_at_eyegore(uint16_t * joypad, struct xy link, const struct ap_sprite * e, uint16_t button)
 {
-    int i = ap_eyegore();
-    if (i < 0 || !*ap_ram.carrying_bit7) return false;
-    const struct ap_sprite * e = &ap_sprites[i];
     int dx = (e->tl.x + e->br.x) / 2 - (link.x + 8);
     int dy = (e->tl.y + e->br.y) / 2 - (link.y + 8);
     bool along_x = abs(dx) > abs(dy);
     uint8_t toward = along_x ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
     ap_joypad_setdir(joypad, 0);
-    JOYPAD_CLEAR(A);
-    JOYPAD_CLEAR(B);
+    *joypad &= (uint16_t) ~(SNES_MASK(A) | SNES_MASK(B) | SNES_MASK(Y));
     if (abs(along_x ? dy : dx) > AP_THROW_LINE_PX) {
         ap_joypad_setdir(joypad, along_x ? (dy < 0 ? 1 : 2) : (dx < 0 ? 3 : 4));
     } else if (e->ai_state != AP_EYEGORE_OPEN) {
         if (abs(along_x ? dx : dy) > AP_EYEGORE_WAKE_PX) ap_joypad_setdir(joypad, toward);
     } else if (*ap_ram.link_direction / 2 + 1 != toward) {
         ap_joypad_setdir(joypad, toward);
-    } else {
-        LOGB("Throwing the pot at the Eyegore (%d,%d away, hp %d)", dx, dy, e->hp);
-        JOYPAD_MASH(A, 0x01);
-        if (*joypad & SNES_MASK(A)) ap_pot_for_eyegore_until = 0;
+    } else if (*ap_ram.frame_counter & 0x04) {
+        *joypad |= button;
     }
+}
+
+static bool
+ap_throw_at_eyegore(uint16_t * joypad, struct xy link)
+{
+    int i = ap_eyegore();
+    if (i < 0 || !*ap_ram.carrying_bit7) return false;
+    ap_aim_at_eyegore(joypad, link, &ap_sprites[i], SNES_MASK(A));
+    if (*joypad & SNES_MASK(A)) {
+        LOGB("Throwing the pot at the Eyegore (hp %d)", ap_sprites[i].hp);
+        ap_pot_for_eyegore_until = 0;
+    }
+    return true;
+}
+
+// A red Eyegore (0x84) is hurt by arrows alone, and only while its eye is open. The fight
+// (TASK_SCRIPT_KILLALL) says each time it targets one with the bow in hand; Link then shoots
+// from where he stands instead of walking into it.
+#define AP_SPRITE_RED_EYEGORE 0x84
+static uint32_t ap_bow_for_eyegore_until;
+static int ap_bow_target = -1;
+
+void
+ap_bow_for_eyegore(int sprite)
+{
+    ap_bow_target = sprite;
+    ap_bow_for_eyegore_until = ap_frame + 60;
+}
+
+static bool
+ap_shoot_eyegore(uint16_t * joypad, struct xy link)
+{
+    if (ap_frame >= ap_bow_for_eyegore_until || ap_bow_target < 0) return false;
+    const struct ap_sprite * e = &ap_sprites[ap_bow_target];
+    if (!e->active || e->type != AP_SPRITE_RED_EYEGORE) return false;
+    ap_aim_at_eyegore(joypad, link, e, SNES_MASK(Y));
     return true;
 }
 
@@ -575,7 +607,7 @@ ap_follow_targets(uint16_t * joypad, enum ap_inventory * equip_out)
         JOYPAD_SET(DOWN);
     */
 
-    if (!on_stairs && (ap_throw_at_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
+    if (!on_stairs && (ap_throw_at_eyegore(joypad, link) || ap_shoot_eyegore(joypad, link) || ap_step_off_eyegore(joypad, link))) {
         stationary_link_count = 0;
         return RC_INPR;
     }

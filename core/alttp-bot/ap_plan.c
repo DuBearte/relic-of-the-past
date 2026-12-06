@@ -1046,9 +1046,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     return RC_INPR;
                 }
                 if (ap_sprites[target].type == 0x84) {
-                    if (ap_sprites[target].interaction == 0x07) {
-                        JOYPAD_MASH(Y, 0x04);
-                    }
+                    ap_bow_for_eyegore((int) target); // the walk's reflex aims and shoots
                 } else {
                     JOYPAD_MASH(Y, 0x08);
                 }

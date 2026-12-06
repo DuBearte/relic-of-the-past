@@ -246,6 +246,10 @@ ap_eyegore(void);
 void
 ap_pot_for_eyegore(void);
 
+// The fight targets this red Eyegore with the bow in hand.
+void
+ap_bow_for_eyegore(int sprite);
+
 struct ap_screen *
 ap_update_map_screen(bool force);
 
