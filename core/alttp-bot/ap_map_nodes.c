@@ -615,11 +615,11 @@ ap_room_is_boss_room(const struct ap_screen * screen) {
     return false;
 }
 
-static void
+static struct ap_node *
 ap_screen_add_kill_node(struct ap_screen * screen, const struct ap_script * script, struct xy at) {
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
         if (node->type == NODE_SCRIPT && node->script == script)
-            return;
+            return node;
     }
     struct ap_node * new_node = NONNULL(calloc(1, sizeof *new_node));
     new_node->type = NODE_SCRIPT;
@@ -629,6 +629,7 @@ ap_screen_add_kill_node(struct ap_screen * screen, const struct ap_script * scri
     snprintf(new_node->name, sizeof new_node->name, "Script: %s", script->name);
     LOGB("Room %s gets a goal: %s at " PRIXY, screen->name, script->name, PRIXYF(at));
     ap_screen_add_raw_node(screen, new_node);
+    return new_node;
 }
 
 // The slot of a mantle still to be pushed in the room Link is in, or -1.
@@ -669,7 +670,9 @@ ap_screen_add_push_node(void) {
             break;
     }
     at = XYOP1(at, & ~7);
-    ap_screen_add_kill_node(screen, &ap_script_push_mantle, at);
+    // The mantle is back in place each time the room loads (after a death Link starts again in
+    // this room), so a goal that was done once is made again.
+    ap_goal_renew(GOAL_SCRIPT, ap_screen_add_kill_node(screen, &ap_script_push_mantle, at));
 }
 
 // Floor Link can stand on and walk back to: bare floor, or the shallow water that covers the whole

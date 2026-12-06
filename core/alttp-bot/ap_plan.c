@@ -79,6 +79,20 @@ goal_waits_for_host(const struct ap_goal * goal) {
         (goal->type == GOAL_CHEST || goal->type == GOAL_NPC || goal->type == GOAL_ITEM);
 }
 
+// Make a node's goal again after it was completed. One that is still listed, or was given up on,
+// is left as it is.
+void
+ap_goal_renew(enum ap_goal_type type, struct ap_node * node)
+{
+    for (struct ap_goal * goal = _ap_goal_dropped.next; goal != &_ap_goal_dropped; goal = goal->next) {
+        if (goal->type == type && goal->node == node)
+            return;
+    }
+    struct ap_goal * goal = ap_goal_add(type, node);
+    if (goal != NULL)
+        LOGB("Goal made again: " PRIGOAL, PRIGOALF(goal));
+}
+
 void
 ap_print_goals(bool no_limit)
 {

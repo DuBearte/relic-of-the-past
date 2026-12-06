@@ -56,6 +56,9 @@ ap_print_goals(bool no_limit);
 struct ap_goal *
 ap_goal_add(enum ap_goal_type type, struct ap_node * node);
 
+void
+ap_goal_renew(enum ap_goal_type type, struct ap_node * node);
+
 #define AP_TASK_TYPE_LIST \
     X(NONE) \
     X(GOTO_POINT) \
