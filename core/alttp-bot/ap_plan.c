@@ -895,9 +895,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
         }
         break;
     case TASK_SCRIPT_PULL:;
-        // Link stands below the lever: walk up into it, then hold A and down. The pull starts on
-        // a frame he touches it with both held and no left or right; the walk up is repeated in
-        // case the first one left him short of it.
+        // Link stands below the lever. The game starts the pull on a frame he touches it with A
+        // and down held, and he touches it on one pixel row only: walk up into it, grab with A
+        // (so down no longer walks him off that row), then add down. Repeated if it did not take.
         int lever = ap_lever_to_pull();
         if (lever < 0) {
             LOGB("Lever pulled");
@@ -908,16 +908,13 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             task->state = 1;
             task->wait = 0;
         }
-        if (task->wait < 80 && task->wait % 4 == 0) LOGB("DBG turn %d link " PRIXY " gfx %d raw sprite y %x lower %d link layer %d", task->wait, PRIXYF(ap_link_xy()), ap_ram.sprite_graphics[lever], ap_ram.sprite_y_lo[lever], ap_ram.sprite_lower_level[lever], *ap_ram.link_lower_level);
-        if (task->wait % AP_LEVER_CYCLE == 0) {
-            LOGB("Pulling the lever: lever " PRIXY " x " PRIXY ", Link " PRIXY, PRIXYF(ap_sprites[lever].tl),
-                 PRIXYF(ap_sprites[lever].br), PRIXYF(ap_link_xy()));
-        }
-        if (task->wait++ % AP_LEVER_CYCLE < AP_LEVER_CYCLE / 3) {
+        int turn = task->wait++ % AP_LEVER_CYCLE;
+        if (turn < AP_LEVER_CYCLE / 3) {
             JOYPAD_SET(UP);
         } else {
             JOYPAD_SET(A);
-            JOYPAD_SET(DOWN);
+            if (turn >= AP_LEVER_CYCLE / 2)
+                JOYPAD_SET(DOWN);
         }
         break;
     case TASK_SCRIPT_PUSH:;
