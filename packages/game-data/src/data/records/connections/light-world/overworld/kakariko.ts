@@ -36,7 +36,8 @@ const LW_OVERWORLD_KAKARIKO_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-309',
     screenId: 'screen-055',
     toConnectionId: 'connection-1290',
-    kind: 'entrance',
+    // The Bat Cave drop is a hole; connection-1293 is the cave door (#160, reference playthrough).
+    kind: 'hole',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
     tags: ['tag-074'],

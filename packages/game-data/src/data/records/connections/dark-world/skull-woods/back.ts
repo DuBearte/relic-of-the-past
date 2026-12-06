@@ -7,9 +7,9 @@ const DW_SKULL_WOODS_BACK_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1017',
     screenId: 'screen-372',
     toConnectionId: 'connection-655',
-    kind: 'drop',
-    placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: false,
+    kind: 'entrance',
+    placement: { form: 'border', side: 'south', rect: { x: 15, y: 63, w: 2, h: 1 }, tiles: [] },
+    canExit: true,
     tags: [],
   },
   {

@@ -120,7 +120,8 @@ const LW_TOWER_OF_HERA_FLOORS_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-304',
     screenId: 'screen-142',
     toConnectionId: 'connection-1394',
-    kind: 'hole',
+    // 0xA7 -> 0x17 is a warp tile, not a hole (#160, reference playthrough).
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
     dungeonId: 'dungeon-005',
@@ -185,7 +186,7 @@ const LW_TOWER_OF_HERA_FLOORS_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1394',
     screenId: 'screen-104',
     toConnectionId: 'connection-304',
-    kind: 'drop',
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: false,
     tags: [],

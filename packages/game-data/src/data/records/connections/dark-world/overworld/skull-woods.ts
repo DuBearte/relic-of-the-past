@@ -7,7 +7,8 @@ const DW_OVERWORLD_SKULL_WOODS_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-655',
     screenId: 'screen-244',
     toConnectionId: 'connection-1017',
-    kind: 'hole',
+    // Entrance 43 is the door into 0x59 (burned open with the Fire Rod), not a hole (#160, reference playthrough).
+    kind: 'entrance',
     placement: {
       form: 'area',
       rect: { x: 18, y: 24, w: 2, h: 2 },
@@ -22,7 +23,8 @@ const DW_OVERWORLD_SKULL_WOODS_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-656',
     screenId: 'screen-262',
     toConnectionId: 'connection-1018',
-    kind: 'hole',
+    // A door into 0x57 (the playthrough walks in and out), not a hole (#160, reference playthrough).
+    kind: 'entrance',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
     canExit: true,
     dungeonId: 'dungeon-008',
