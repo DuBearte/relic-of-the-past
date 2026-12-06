@@ -48,6 +48,12 @@ const startGame = (mod, call, opts) => {
   if (call('WasmBotEnable', 1) !== 1) throw new Error('the bot would not start');
 };
 
+const startSphere = (ram) => {
+  const first = LADDER.findIndex((rung) => !rung.any.some((t) => holds(ram, t)));
+  const held = first < 0 ? LADDER.length : first;
+  return held === 0 ? 0 : LADDER[held - 1].sphere;
+};
+
 const createClimb = (ram) => {
   const reached = new Array(LADDER.length).fill(false);
   const update = () => {
@@ -163,6 +169,7 @@ const main = async () => {
   const ram = ramOf(mod, call);
   const brainLines = [];
   const brain = await startBrain({ root: join(here, '..', '..'), mod, call, opts, log, framesFirst: BRAIN_FIRST_FRAMES, print: (line) => brainLines.push(line) });
+  if (opts.from) brain.setMinSphere(startSphere(ram));
   const run = { lastProgress: 0, deathsSinceProgress: 0, brainLines, where: () => whereNow(mod) };
   const start = whereNow(mod);
   console.log(`ladder: ${LADDER.length} rungs, ${opts.from ? `from checkpoint ${opts.from}` : 'fresh save'}, cheats ${opts.cheats.length > 0 ? opts.cheats.join(' ') : 'off'}, ${opts.frames} frames; start ${start}`);

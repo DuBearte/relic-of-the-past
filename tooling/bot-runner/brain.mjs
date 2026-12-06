@@ -1,18 +1,13 @@
 /* @layer tooling-scripts @kind logic */
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { createChooser } from './brain-chooser.mjs';
 import { crossingOf } from './brain-crossings.mjs';
 import { UNROUTED_COST, affordable, gameRoomOf, goToTarget, targetChecks } from './brain-targets.mjs';
 import { loadRandomizer, sphereIndex, sweepSpheres } from './placement-spheres.mjs';
 
 const TRACKER_QUERIES = 1024;
 const INDOORS = 0x10000;
-const GIVE_UP_AFTER_CHUNKS = 15;
-const UNPLANNED_CHUNK_WEIGHT = 5;
-const RETRY_AFTER_CHUNKS = 40;
-const STEERS_PER_UNPLANNED_CHEST = 2;
-const NEW_ROOMS_PATIENCE = 12;
-const EXPLORE_AFTER_GIVING_UP = 10;
 const FREE_HOOKS = ['hammer', 'gloves', 'lamp', 'hookshot', 'seed_read'];
 
 const loadBrain = async (root) => {
@@ -72,7 +67,7 @@ const availableChecks = ({ logic }, state) => {
 const candidates = (brain, state, skipped) => {
   const open = availableChecks(brain, state);
   return targetChecks(brain.data)
-    .filter((c) => open.has(c.id) && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state))
+    .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state))
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state.from, c, state.items) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .sort((a, b) => a.sphere - b.sphere || a.cost - b.cost);
@@ -98,25 +93,6 @@ const steerToward = (brain, call, answer, blocked) => {
   return null;
 };
 
-const createBackoff = () => {
-  const entries = new Map();
-  let clock = 0;
-  let resumeAt = 0;
-  return {
-    tick: () => { clock++; },
-    ready: () => clock >= resumeAt,
-    skipped: (id) => {
-      const entry = entries.get(id);
-      return entry !== undefined && clock < entry.at + RETRY_AFTER_CHUNKS * 2 ** (entry.fails - 1);
-    },
-    fail: (id) => {
-      entries.set(id, { at: clock, fails: (entries.get(id)?.fails ?? 0) + 1 });
-      resumeAt = clock + EXPLORE_AFTER_GIVING_UP;
-    },
-  };
-};
-
-
 const steer = ({ brain, call, log, blocked }, options) => {
   for (const { check, answer } of options) {
     if (answer === null) continue;
@@ -128,82 +104,13 @@ const steer = ({ brain, call, log, blocked }, options) => {
   return null;
 };
 
-const createChooser = (brain, mod, call, log) => {
-  const backoff = createBackoff();
-  const blocked = new Set();
-  const steeredFor = new Map();
-  const roomsSeen = new Set();
-  let newRooms = 0;
-  let current = null;
-  let chunks = 0;
-  let idleSaid = false;
-  let options = [];
-  const pick = () => {
-    const state = readState(brain, mod, call);
-    options = candidates(brain, state, backoff.skipped);
-    current = goToTarget(brain, call, log, options) ?? steer({ brain, call, log, blocked }, options);
-    chunks = 0;
-    newRooms = 0;
-    if (current) idleSaid = false;
-    else if (!idleSaid) log(`[brain] nothing to go for from ${state.from} (${options.length} unopened chests); the bot explores on its own`);
-    if (!current) idleSaid = true;
-  };
-  const steerUnplanned = () => {
-    const option = options.find((o) => o.check.id === current.id);
-    const steers = steeredFor.get(current.id) ?? 0;
-    if (!option?.answer || steers >= STEERS_PER_UNPLANNED_CHEST) return false;
-    call('WasmBotGoToCancel');
-    const toward = steer({ brain, call, log, blocked }, [option]);
-    if (!toward) return false;
-    steeredFor.set(current.id, steers + 1);
-    current = toward;
-    chunks = 0;
-    return true;
-  };
-  // While the bot can't plan to the goal it explores; each room it enters for the first time this
-  // run is progress (a key, a door, the way round), so the goal is kept a while longer.
-  const exploring = () => {
-    const where = call('WasmBotWhere');
-    if (roomsSeen.has(where) || newRooms >= NEW_ROOMS_PATIENCE) return false;
-    roomsSeen.add(where);
-    newRooms++;
-    chunks = 0;
-    return true;
-  };
-  const settle = () => {
-    const status = call('WasmBotGoToActive');
-    if (status === 2 && exploring()) return false;
-    if (status !== 0) {
-      // In the chest's own room the bot is working on what keeps the chest shut (pots, switches,
-      // enemies), so that counts like progress toward it.
-      const inRoom = current.gameId?.roomId !== undefined && call('WasmBotWhere') === (INDOORS | current.gameId.roomId);
-      chunks += status === 1 || inRoom ? 1 : UNPLANNED_CHUNK_WEIGHT;
-      if (chunks < GIVE_UP_AFTER_CHUNKS) return false;
-      if (status === 2 && !current.steering && steerUnplanned()) return false;
-      log(`[brain] giving up on ${current.name}`);
-      call('WasmBotGoToCancel');
-      if (current.steering) blocked.add(current.steering);
-      backoff.fail(current.id);
-      return true;
-    }
-    if (!current.steering && !readState(brain, mod, call).done.has(current.id)) backoff.fail(current.id);
-    return true;
-  };
-  const tick = () => {
-    backoff.tick();
-    if (current && !settle()) return;
-    current = null;
-    if (backoff.ready()) pick();
-  };
-  return { tick };
-};
-
 const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
   const brain = await loadBrain(root);
   call('WasmSetGateWord', 3, call('WasmGetGateWord', 3) | TRACKER_QUERIES);
   for (const cheat of FREE_HOOKS) if (!cheatsOn.has(cheat)) call('WasmBotSetCheat', cheat, 0);
   call('WasmBotSetHostPicksChecks', 1);
-  return { chooser: createChooser(brain, mod, call, log), close: () => brain.server.close(), brain, readState: () => readState(brain, mod, call) };
+  brain.minSphere = 0;
+  return { chooser: createChooser({ brain, mod, call, log, readState, candidates, steer, goToTarget }), setMinSphere: (sphere) => { brain.minSphere = sphere; }, close: () => brain.server.close(), brain, readState: () => readState(brain, mod, call) };
 };
 
 const startBrain = async ({ root, mod, call, opts, log, framesFirst, print = console.log }) => {
