@@ -68,6 +68,15 @@ new lines. Checkpoint runs (`sanctuary`, `eastern`, `eastern-boss`, `sanctuary-k
 built the same on every machine, so their lines are shared. Add one run per dungeon (from its checkpoint)
 as each dungeon item closes.
 
+### Checkpoint ladders in the check (#134)
+
+`bot:check` also plays `pnpm bot:ladder --from` each checkpoint listed in `check-ladders.txt` (brain on,
+cheats off), next to the determinism runs. A line holds the rungs the ladder must reach and the checks
+the run must collect; fewer of either fails (`ladder-<checkpoint>`). These are the only brain-on runs
+in the check, so they catch a brain change the other runs can't see (PR 129 took eastern-palace from
+5 rungs and 8 checks to 4 and 0 with every other run passing). They add about 2.5 minutes. `--update`
+raises these lines too and never lowers them.
+
 ### Determinism and the baseline rule (#54)
 
 `bot:check` also plays `opening` and `hyrule-castle` a second time on a core built with an unused

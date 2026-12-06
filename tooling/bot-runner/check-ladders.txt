@@ -1,0 +1,7 @@
+# Checkpoint ladders played by `pnpm bot:check` (check-ladders.mjs, #134): pnpm bot:ladder --from CHECKPOINT,
+# brain on, cheats off. A run fails when it reaches fewer rungs or collects fewer checks than its line.
+# The checkpoints are built the same on every machine (pnpm bot:checkpoints), so these lines are shared.
+# eastern-palace: 5 rungs / 8 checks is the result before PR 129 (owner's planning session, #134).
+# checkpoint    rungs  checks
+sanctuary       4      6
+eastern-palace  5      8
