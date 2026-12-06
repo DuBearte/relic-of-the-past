@@ -5,6 +5,7 @@ const UNPLANNED_CHUNK_WEIGHT = 5;
 const RETRY_AFTER_CHUNKS = 40;
 const STEERS_PER_UNPLANNED_CHEST = 2;
 const NEW_ROOMS_PATIENCE = 12;
+const CHEST_ROOM_PATIENCE = 10;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const PASSED_OVER = 2;
 const SAME_STEP_LIMIT = 4;
@@ -45,6 +46,7 @@ const pick = (ctx, me) => {
   me.current = goToTarget(brain, call, log, me.options) ?? steer({ brain, call, log, blocked: me.blocked }, me.options);
   me.chunks = 0;
   me.newRooms = 0;
+  me.roomChunks = 0;
   if (sameStepAgain(me)) {
     log(`[brain] ${me.current.name}: the step through ${me.current.steering} was reached ${SAME_STEP_LIMIT} times running and led no further`);
     giveUp(ctx, me);
@@ -87,7 +89,13 @@ const giveUp = (ctx, me) => {
   return true;
 };
 
+// In the chest's own room the bot may need a while (clear a ring of enemies, lift the pot over the
+// switch that reveals the chest, #96): those chunks don't count, up to CHEST_ROOM_PATIENCE of them.
 const stillWorking = (ctx, me, status) => {
+  if (inChestRoom(ctx, me) && me.roomChunks < CHEST_ROOM_PATIENCE) {
+    me.roomChunks++;
+    return true;
+  }
   me.chunks += status === 1 || inChestRoom(ctx, me) ? 1 : UNPLANNED_CHUNK_WEIGHT;
   if (me.chunks < GIVE_UP_AFTER_CHUNKS) return true;
   return status === PASSED_OVER && !me.current.steering && steerUnplanned(ctx, me);
@@ -102,7 +110,7 @@ const settle = (ctx, me) => {
 };
 
 const createChooser = (ctx) => {
-  const me = { backoff: createBackoff(), blocked: new Set(), steeredFor: new Map(), roomsSeen: new Set(), newRooms: 0, sameStep: 0, lastStep: null, current: null, chunks: 0, idleSaid: false, options: [] };
+  const me = { backoff: createBackoff(), blocked: new Set(), steeredFor: new Map(), roomsSeen: new Set(), newRooms: 0, roomChunks: 0, sameStep: 0, lastStep: null, current: null, chunks: 0, idleSaid: false, options: [] };
   const tick = () => {
     me.backoff.tick();
     if (me.current && !settle(ctx, me)) return;
