@@ -33,6 +33,7 @@ const VALUE_OPTIONS = {
   '--out': (o, v) => { o.out = v; },
   '--cheat': (o, v) => { o.cheats.push(v); },
   '--state': (o, v) => { o.state = v; },
+  '--wasm': (o, v) => { o.wasm = resolve(v); },
   '--save-every': (o, v) => { o.saveEvery = Number(v); },
   '--stuck-states': (o, v) => { o.stuckStates = Number(v); },
   '--warp': (o, v) => { o.warp = v.split(':').map(Number); },
@@ -106,7 +107,7 @@ const required = (value, message) => {
 const sidecar = (state, ext) => (state !== undefined && existsSync(`${state}.${ext}`) ? `${state}.${ext}` : undefined);
 
 const resolveInputs = (opts) => {
-  required(existsSync(WASM_JS) || undefined, `no WASM core at ${WASM_JS}; build it with node core/wasm-build/build.mjs`);
+  required(existsSync(opts.wasm ?? WASM_JS) || undefined, `no WASM core at ${opts.wasm ?? WASM_JS}; build it with node core/wasm-build/build.mjs`);
   return {
     assets: required(opts.assets ?? filesIn(join(opts.data, 'assets'), '.dat')[0], `no assets blob in ${opts.data}/assets (use --assets FILE)`),
     rom: required(pickRom(opts), `no ROM in ${opts.data}/roms (use --rom FILE)`),
@@ -122,7 +123,7 @@ const loadCore = async (opts, log) => {
     if (opts.out) log.push(line);
     if (opts.verbose || (!opts.quiet && SUMMARY_LINE.test(line))) console.log(line);
   };
-  const factory = createRequire(import.meta.url)(WASM_JS);
+  const factory = createRequire(import.meta.url)(opts.wasm ?? WASM_JS);
   const mod = await factory({ noInitialRun: true, print, printErr: print });
   const call = (name, ...args) => mod.ccall(name, 'number', args.map((a) => (typeof a === 'string' ? 'string' : 'number')), args);
   return { mod, call };

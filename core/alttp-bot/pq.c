@@ -1,6 +1,7 @@
 #include "pq.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,7 +115,7 @@ pq_pop(struct pq * pq, uint64_t * priority_out, void * data_out) {
         size_t right_idx = PQ_RIGHT(idx); 
 
         size_t smallest_idx = idx;
-        size_t smallest_priority = priority;
+        uint64_t smallest_priority = priority;
         if (left_idx < pq->size) {
             struct pq_entry * left_entry = PQ_ENTRY(pq, left_idx);
             if (left_entry->priority < smallest_priority) {
@@ -164,7 +165,7 @@ pq_print(struct pq * pq) {
         if (parent->priority > entry->priority) {
             printf("!");
         }
-        printf("%lu ", entry->priority);
+        printf("%" PRIu64 " ", entry->priority);
     }
     printf("\n");
 }
