@@ -4,6 +4,7 @@
 // exists and the finding is wrong. Arriving proves a link; not arriving proves nothing (the bot may
 // lack the item or the way), so those stay findings.
 import { spawnSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHECKPOINTS } from './checkpoints.data.mjs';
 import { createServer } from 'vite';
@@ -117,13 +118,21 @@ const main = async () => {
   for (const f of findings) f.palace = palaceOfRoom.get(f.from);
   const list = only >= 0 ? findings.filter((f) => process.argv[only + 1].split(',').includes(f.id)) : findings;
   let disproved = 0;
+  const arrived = [];
   for (const f of list) {
     // Each finding in its own process with a time limit: a bot that hangs costs one finding.
     const child = spawnSync(process.execPath, [import.meta.filename, '--child', JSON.stringify(f), ...(romArg >= 0 ? ['--rom', opts.rom] : [])], { encoding: 'utf8', timeout: CHILD_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 });
     const line = (child.stdout ?? '').split('\n').find((l) => l.startsWith('RESULT '));
     const result = line ? line.slice(7) : child.error?.code === 'ETIMEDOUT' || child.signal ? `timed out after ${CHILD_SECONDS} s` : `bot stopped: ${(child.stderr ?? '').split('\n').find((l) => /Assertion|Error/.test(l))?.slice(0, 120) ?? `exit ${child.status}`}`;
-    if (result === 'arrived') disproved++;
+    if (result === 'arrived') { disproved++; arrived.push(f); }
     console.log(`${result === 'arrived' ? 'LINK  ' : 'NOLINK'} ${f.kind.padEnd(16)} ${f.id} (${f.type}) 0x${f.from.toString(16)} -> 0x${f.to.toString(16)}: ${result}`);
+  }
+  if (process.argv.includes('--record')) {
+    const file = join(here, 'audit-proven.txt');
+    const have = new Set(readFileSync(file, 'utf8').split('\n').map((l) => l.split(/\s+/)[0]));
+    const add = arrived.filter((f) => f.kind !== 'pair' && !have.has(f.id)).map((f) => `${f.id} (${f.type}) 0x${f.from.toString(16)} -> 0x${f.to.toString(16)}`);
+    if (add.length > 0) appendFileSync(file, `${add.join('\n')}\n`);
+    console.log(`recorded ${add.length} proven links in ${file}`);
   }
   console.log(`audit-verify: ${list.length} findings walked, ${disproved} reached their room (the link exists), ${list.length - disproved} not reached`);
 };
