@@ -443,6 +443,7 @@ enum ap_link_state {
     X(SUBT) /* Has subtype flags */ \
     X(NVUL) /* Invulnerable, or at least not worth fighting */ \
     X(VBOW) /* Only vunerable to the Bow */ \
+    X(VFIR) /* Only vulnerable to fire (Fire Rod, Bombos): the sword does nothing */ \
 
 enum {
 #define X(d) CONCAT(_SPRITE_ATTR_INDEX_, d),
@@ -524,8 +525,8 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0x20] = SPRITE_ATTR_ENMY, // Bomb Slugs
     [0x21] = SPRITE_ATTR_SWCH, // Push Switch (like in Swamp Palace)
     [0x22] = SPRITE_ATTR_ENMY, // Darkworld Snakebasket
-    [0x23] = SPRITE_ATTR_SWCH, // Red Onoff
-    [0x24] = SPRITE_ATTR_SWCH, // Blue Onoff
+    [0x23] = SPRITE_ATTR_ENMY, // Red Bari (sprite_main.c: Sprite_23_RedBari runs both)
+    [0x24] = SPRITE_ATTR_ENMY, // Blue Bari: one carries the Ice Palace's first key (room 0x0E)
     [0x25] = SPRITE_ATTR_BLKF, // Tree you can talk to?
     [0x26] = SPRITE_ATTR_ENMY, // Charging Octopi?
     [0x27] = SPRITE_ATTR_ENMY, // Dead Rocks? (Gorons bleh)
@@ -657,7 +658,7 @@ static const uint16_t ap_sprite_attrs[256] = {
     [0x9F] = 0, //SPRITE_ATTR_ITEM | SPRITE_ATTR_NODE, // Flute
     
     [0xA0] = 0, // Birds w/ the flute boy?
-    [0xA1] = SPRITE_ATTR_ENMY, // Ice man
+    [0xA1] = SPRITE_ATTR_ENMY | SPRITE_ATTR_VFIR, // Freezor: its damage table gives swords 0, fire 3
     [0xA2] = SPRITE_ATTR_ENMY, // Kholdstare
     [0xA3] = SPRITE_ATTR_ENMY, // Another part of Kholdstare
     [0xA4] = SPRITE_ATTR_ENMY, // Ice balls from above

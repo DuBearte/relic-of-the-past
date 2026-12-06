@@ -1306,6 +1306,15 @@ ap_pathfind_node(struct ap_node * node, bool commit, int max_distance)
 }
 
 int
+ap_pathfind_box(struct xy tl, struct xy br)
+{
+    struct xy link = ap_link_xy();
+    struct ap_screen * screen = map_screens[XYMAPSCREEN(link)];
+    assert(screen != NULL);
+    return ap_pathfind_local(screen, link, tl, br, true);
+}
+
+int
 ap_pathfind_sprite(size_t sprite_idx)
 {
     struct xy link = ap_link_xy();

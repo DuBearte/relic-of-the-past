@@ -159,6 +159,12 @@ const steerToward = (brain, call, answer, blocked, check, all) => {
     if (next[i] !== undefined || screens[i] === undefined || (screens[i] & 0x8000) === 0) continue;
     next[i] = next.slice(i + 1).find((to) => to !== undefined && (to & OW_WORLD) === (screens[i] & OW_WORLD));
   }
+  // Nor is another place's check while one of the dungeon's own has a route: from the Ice
+  // Palace's entrance its Compass Chest is down a staircase the bot has not seen yet, and the brain
+  // walked Link out (mid-fight with the Freezor) for Agahnim's Tower instead (#171).
+  const inside = screens[0] !== undefined && (screens[0] & 0x8000) === 0 ? dungeonAt(brain, `room:${screens[0]}`) : undefined;
+  const leaves = inside !== undefined && next.some((to) => to !== undefined && (to & 0x8000) !== 0);
+  if (leaves && check.dungeonId !== inside && all.some((o) => o.check.dungeonId === inside && o.answer)) return null;
   for (let i = answer.steps.length - 1; i >= 0; i--) {
     const hop = crossingOf(brain, answer.steps[i], screens[i], next[i]);
     if (hop === undefined || blocked.has(`${screens[i]}:${hop.label}`)) continue;

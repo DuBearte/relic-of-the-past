@@ -238,7 +238,7 @@ ap_enemy_to_strike(struct xy link)
     for (size_t i = 0; i < N_SPRITES; i++) {
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
-        if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW | SPRITE_ATTR_VFIR)) continue;
         // A green Eyegore with its eye shut takes no damage, and fencing with an open-eyed one
         // in passing costs a heart a touch (room 0xD9): it is struck only when the fight itself
         // is after it (ap_fight_eyegore) and its eye is open.
@@ -280,7 +280,7 @@ ap_enemy_engageable(int i, struct xy link)
 {
     if (i < 0 || ap_sprites[i].type == 0 || !ap_sprites[i].active) return false;
     if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) return false;
-    if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) return false;
+    if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW | SPRITE_ATTR_VFIR)) return false;
     uint32_t reach = ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? AP_BALL_REACH_PX + 8 : AP_ENGAGE_PX;
     return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= reach;
 }

@@ -26,6 +26,10 @@ const ITEM_BYTES = {
 };
 const HEALTH_CAP = 0x36c;
 const HEALTH = 0x36d;
+// The magic meter: full, as after any refill. The save's own value is 0, so the Fire Rod checkpoints
+// (ice-palace: Freezors die to fire alone) started with a rod that would not fire (#171).
+const MAGIC_POWER = 0x36e;
+const MAGIC_FULL = 0x80;
 const BIG_KEYS = 0x366;
 const RUPEES_SHOWN = 0x360;
 const RUPEES = 0x362;
@@ -112,6 +116,7 @@ const giveItems = (ram, cp) => {
   for (const [name, at] of Object.entries(ITEM_BYTES)) ram.set(SRAM + at, items[name] ?? 0);
   ram.set(SRAM + HEALTH_CAP, hearts * HEART);
   ram.set(SRAM + HEALTH, hearts * HEART);
+  ram.set(SRAM + MAGIC_POWER, MAGIC_FULL);
   ram.set(SRAM + PROGRESS, progress);
   ram.set(SRAM + PROGRESS_FLAGS, progress >= DEFAULT_PROGRESS ? UNCLE_GONE_AND_ZELDA_SAFE : 0);
   ram.set(SRAM + DARK_WORLD, cp.darkworld ? DARK_WORLD_FLAG : 0);
