@@ -1469,7 +1469,9 @@ retry_new_goal:;
             min_goal = goal;
         }
     }
-    if (ap_forced_goal != NULL) {
+    // A block puzzle on Link's screen goes first: the walk to the requested goal would bump the
+    // blocks out of place (room 0x3a: Link pushed the block up the corridor instead of into the pit).
+    if (ap_forced_goal != NULL && !(link_screen != NULL && ap_blocks_pending(link_screen))) {
         int forced = ap_goal_score(ap_forced_goal, GOAL_SCORE_GT_LIMIT);
         if (forced == GOAL_SCORE_COMPLETE) {
             ap_goal_complete(ap_forced_goal);
