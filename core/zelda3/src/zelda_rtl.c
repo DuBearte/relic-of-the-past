@@ -1591,6 +1591,46 @@ static const char *const kReferenceSaves[] = {
   "Chapter 13 - After Ganon's Tower.sav",
 };
 
+// Whether frames still come from a loaded replay's key log (a reference playthrough, #146).
+bool ZeldaIsReplaying(void) { return state_recorder.replay_mode; }
+
+// Starts reference chapter |which| (0-based) as a continuation of the state the game is in now:
+// reads its key log but not its base snapshot. Upstream's snapshot layout (its PPU block) differs
+// from this core's, so a base snapshot cannot be loaded; each chapter's base is the previous
+// chapter's end, which a chained replay has just reached. False if the file is missing.
+bool ZeldaReplayRefChained(int which) {
+  char name[128];
+  sprintf(name, "saves/ref/%s", kReferenceSaves[which]);
+  FILE *f = fopen(name, "rb");
+  if (!f) return false;
+  StateRecorder *sr = &state_recorder;
+  uint32 hdr[8] = { 0 };
+  ReadFromFile(f, hdr, sizeof(hdr));
+  if (hdr[0] != 1) { fclose(f); return false; }
+  sr->total_frames = hdr[1];
+  ByteArray_Resize(&sr->log, hdr[2]);
+  ReadFromFile(f, sr->log.data, sr->log.size);
+  // From the base snapshot take only what sits at fixed offsets from its end: WRAM (last 0x20000
+  // bytes before 4 junk) and SRAM (before 58 junk). The PPU/APU stay as the chain left them.
+  if ((hdr[5] & 1) && hdr[6] >= 0x20004 + 58 + 0x2000) {
+    ByteArray_Resize(&sr->base_snapshot, hdr[6]);
+    ReadFromFile(f, sr->base_snapshot.data, sr->base_snapshot.size);
+    uint8 *end = sr->base_snapshot.data + sr->base_snapshot.size;
+    memcpy(g_zenv.ram, end - 4 - 0x20000, 0x20000);
+    memcpy(g_zenv.sram, end - 4 - 0x20000 - 58 - 0x2000, 0x2000);
+    memcpy(g_zenv.ram + 0x1DBA0, g_zenv.ram + 0x1b00, 224 * 2); // hdma table was moved
+  }
+  ByteArray_Resize(&sr->base_snapshot, 0);
+  fclose(f);
+  sr->replay_next_cmd_at = 0;
+  sr->frames_since_last = 0;
+  sr->last_inputs = 0;
+  sr->replay_pos = sr->replay_pos_last_complete = 0;
+  sr->replay_frame_counter = 0;
+  sr->replay_mode = true;
+  return true;
+}
+
 void SaveLoadSlot(int cmd, int which) {
   char name[128];
   if (which & 256) {

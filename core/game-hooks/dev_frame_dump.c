@@ -125,3 +125,22 @@ int WasmDevPpuVram(void) {
   if (!(enhanced_features0 & kFeatures0_DeveloperTools)) return 0;
   return (int)(uintptr_t)g_zenv.ppu->vram;
 }
+
+// Reference playthrough replay (#146): upstream's saves/ref chapter snapshots carry the joypad log
+// of a whole playthrough. Starts chapter |chapter| (1 to 13) replaying from its base snapshot; the
+// host stages the file at saves/ref/<name> first. 1 when loaded. Developer tools only.
+EMSCRIPTEN_KEEPALIVE
+int WasmDevReplayRef(int chapter) {
+  // The REQUESTED bit, like WasmDevRunFrame: a replay overwrites the live gate words with its own.
+  if (!(g_wanted_gate_words[0] & kFeatures0_DeveloperTools) || chapter < 1 || chapter > 13) return 0;
+  // Chapter 1 starts from a reset; the later ones go on from where the previous replay ended
+  // (upstream's snapshot PPU block does not load in this core, see ZeldaReplayRefChained).
+  if (chapter == 1) SaveLoadSlot(kSaveLoad_Replay, 256);
+  else if (!ZeldaReplayRefChained(chapter - 1)) return 0;
+  return ZeldaIsReplaying() ? 1 : 0;
+}
+
+// 1 while frames still come from the replay's key log, 0 once it has run out.
+EMSCRIPTEN_KEEPALIVE
+int WasmDevReplayActive(void) { return ZeldaIsReplaying() ? 1 : 0; }
+
