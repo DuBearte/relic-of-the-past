@@ -119,8 +119,14 @@ const candidates = (brain, state, skipped) => {
   // big chest, then its boss) before walking out for an earlier sphere's chest elsewhere (#139).
   const here = dungeonAt(brain, state.from);
   const away = (c) => (here !== undefined && c.check.dungeonId === here ? 0 : 1);
-  return targetChecks(brain.data)
-    .filter((c) => open.has(c.id) && open.get(c.id) >= brain.minSphere && !state.done.has(c.id) && !skipped(c.id) && affordable(c, state) && fitsTheStory(state, c))
+  // A ladder started from a checkpoint skips checks of earlier spheres, but not inside a dungeon
+  // that still has a check at or past that sphere: the Desert Palace's Big Chest (sphere 7) needs
+  // its Big Key Chest (an earlier sphere), so without it the brain tried the Big Chest alone,
+  // gave up, and had nothing left (#97).
+  const unopened = targetChecks(brain.data).filter((c) => open.has(c.id) && !state.done.has(c.id));
+  const late = new Set(unopened.filter((c) => open.get(c.id) >= brain.minSphere && c.dungeonId !== undefined).map((c) => c.dungeonId));
+  return unopened
+    .filter((c) => (open.get(c.id) >= brain.minSphere || late.has(c.dungeonId)) && !skipped(c.id) && affordable(c, state) && fitsTheStory(state, c))
     .map((c) => ({ check: c, sphere: open.get(c.id), answer: routeTo(brain.route, state, c) }))
     .map((c) => ({ ...c, cost: c.answer ? c.answer.steps.length : UNROUTED_COST }))
     .filter((c) => !state.escorting || c.check.id === SANCTUARY_CHECK || c.cost === 0)
