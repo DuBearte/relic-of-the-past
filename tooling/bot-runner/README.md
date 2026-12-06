@@ -203,15 +203,19 @@ underworld room, and prints what doesn't match, grouped by kind:
   the collision grids (or a walk) to settle.
 - `missing`: the core has a door, staircase, pit or warp between two rooms the data knows, but the
   data has no exitable connection for it.
+- `needs-walking-verifier`: a `stairs` or `teleport` link the core doesn't report. Some staircases
+  between floors are missing from its stair scan, so these stay until a walk settles them.
 - `split-room`: one room given several screens with no link between them (#84).
 - `no-entrance-id`, `entrance-missing`: overworld entrances without an entrance id on the connection
   or its target screen, and entrances in the game's overworld table that no connection uses.
 - `same-tiles`: two connections placed on the same tiles of a screen.
 - `unplaced`: how many exitable connections have no tile placement (a count, not a finding).
 
-Known gap: staircases that the core's stair scan (`WasmGetRoomStairInfoFor`, tiles 0x30-0x37) does
-not report, such as stairs between floors in some palaces, show up as `not-in-game` stairs. Check
-those against the game before changing data. Caves (rooms 0x100 and up) are skipped, since several places share a room index.
+Door placements: `node tooling/bot-runner/gen-placements.mjs` writes
+`packages/game-data/src/data/connections/core-placements.data.ts`. A room-to-room `door` or `edge` with no
+tile placement gets the core's edge door on that side when the room has exactly one there; the
+records' own placements win. `--check` compares the core's doors with the placements the records
+already have (94 agree, 1 differs: `connection-371`). Caves (rooms 0x100 and up) are skipped, since several places share a room index.
 Read-only; it changes nothing. Not part of `bot:check` yet.
 
 ## Overworld edge crossings
