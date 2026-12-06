@@ -1663,6 +1663,14 @@ ap_map_record_transition_from(struct ap_node * src_node)
     return 0;
 }
 
+// Rooms whose trap doors each have a toggle switch in front of them (any switch toggles all of
+// them): PoD room 0x4a.
+bool
+ap_room_switch_per_door(uint16_t dungeon_room)
+{
+    return dungeon_room == 0x4a;
+}
+
 void
 ap_node_islocked_print(struct ap_node * node) {
     bool unlockable;
@@ -1754,14 +1762,28 @@ ap_node_islocked(struct ap_node * node, bool *unlockable_out, const struct ap_ro
         }
 
         if (node->lock_node == NULL) {
-            // Just-in-time assign switch unlock nodes
+            // Just-in-time assign switch unlock nodes: the first-listed one, or in a room where
+            // each trap door has its own toggle switch, the one nearest the door. In PoD room 0x4a
+            // walking from the first-listed switch to the far door crosses the other switch and
+            // shuts the doors again. (Limited to that room: elsewhere, e.g. in the Eastern Palace,
+            // the other choice changes the walk and costs the ladder its pendant.)
+            bool nearest = ap_room_switch_per_door(node->screen->dungeon_room);
+            int best = -1;
             for (struct ap_node * sw_node = node->screen->node_list->next; sw_node != node->screen->node_list; sw_node = sw_node->next) {
                 if (sw_node->type == NODE_SWITCH) {
-                    LOGB("Assigning switch %s to unlock door %s", sw_node->name, node->name);
-                    node->lock_node = sw_node;
-                    break;
+                    if (!nearest) {
+                        node->lock_node = sw_node;
+                        break;
+                    }
+                    int d = ABS((int) sw_node->tl.x - (int) node->tl.x) + ABS((int) sw_node->tl.y - (int) node->tl.y);
+                    if (best < 0 || d < best) {
+                        best = d;
+                        node->lock_node = sw_node;
+                    }
                 }
             }
+            if (node->lock_node != NULL)
+                LOGB("Assigning switch %s to unlock door %s", node->lock_node->name, node->name);
         }
         if (unlock_tag != NULL) {
             switch (unlock_tag->action) {
