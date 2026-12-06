@@ -41,6 +41,7 @@
     "bot:check": "node tooling/bot-runner/check.mjs",
     "bot:ladder": "node tooling/bot-runner/ladder.mjs",
     "bot:audit-routes": "node tooling/bot-runner/audit-routes.mjs",
+    "bot:audit-verify": "node tooling/bot-runner/audit-verify.mjs",
     "prebuild": "pnpm run ensure-wasm && pnpm run ensure-apworld",
     "prebuild:web": "pnpm run ensure-apworld",
     "build": "pnpm --filter ./apps/desktop package",
