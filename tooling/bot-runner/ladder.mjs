@@ -11,6 +11,7 @@ import { MEMFS, loadCore, resolveInputs, setCheat, stageFiles } from './run-bot.
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RECORD = join(here, 'ladder-record.txt');
+const PATHING_RECORD = join(here, 'pathing-record.txt');
 const DEVELOPER_TOOLS = 0x40000000;
 const SRAM = 0xf000;
 const MODULE = 0x10;
@@ -192,9 +193,9 @@ const saveStop = (mod, call, opts, log) => {
   return join(resolve(opts.out), `${STOP_STATE}.sav`);
 };
 
-const record = (line) => {
+const record = (file, line) => {
   const date = new Date().toISOString().slice(0, 10);
-  appendFileSync(RECORD, `${date}  ${line}\n`);
+  appendFileSync(file, `${date}  ${line}\n`);
 };
 
 const main = async () => {
@@ -236,10 +237,11 @@ const main = async () => {
   console.log(`played ${run.frame} frames (${run.deaths} deaths) in ${Math.round((Date.now() - began) / 1000)} s; stop state ${state} (replay: pnpm bot:run --state ${state} --brain)`);
   await brain.close();
   const line = headline(ladder, why);
-  const cheatRun = opts.cheats.length > 0 ? ` (cheat run: ${opts.cheats.join(' ')})` : '';
+  const cheatRun = opts.cheats.length > 0 && !opts.pathing ? ` (cheat run: ${opts.cheats.join(' ')})` : '';
   const fromRun = opts.from ? ` (from ${opts.from}, ${run.startRung} rungs held at the start)` : '';
-  console.log(`ladder${cheatRun}${fromRun}: ${line}`);
-  if (opts.record) { record(line); console.log(`recorded in ${RECORD}`); }
+  console.log(`${opts.pathing ? 'pathing' : 'ladder'}${cheatRun}${fromRun}: ${line}`);
+  const file = opts.pathing ? PATHING_RECORD : RECORD;
+  if (opts.record) { record(file, line); console.log(`recorded in ${file}`); }
   if (opts.summary) {
     const checks = brain.readState().done.size;
     writeFileSync(opts.summary, `${JSON.stringify({ from: opts.from ?? null, line, why, end: run.end, startRung: run.startRung, startExtra: run.startExtra, rungs: n, extra: ladder.extra(),
