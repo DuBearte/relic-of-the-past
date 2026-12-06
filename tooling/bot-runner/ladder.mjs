@@ -15,6 +15,8 @@ const SRAM = 0xf000;
 const MODULE = 0x10;
 const GAME_OVER = 0x12;
 const CHUNK = 600;
+// The game-over screen can last less than CHUNK frames, so deaths are looked for every SLICE frames.
+const SLICE = 60;
 const BRAIN_FIRST_FRAMES = 2;
 const STOP_STATE = 'ladder-stop';
 
@@ -111,20 +113,46 @@ const whyStopped = ({ run, brain, mod, opts, next }) => {
   return `${stalled} in ${where}${reasons.length > 0 ? `; ${reasons.join('; ')}` : ''}`;
 };
 
+// Runs up to n frames in SLICE steps, counting each game over once. Returns the frames run.
+const runChunk = ({ call, ram, run, trace }, n) => {
+  let done = 0;
+  while (done < n) {
+    const k = call('WasmBotRunFrames', Math.min(SLICE, n - done));
+    if (k <= 0) break;
+    done += k;
+    const dead = ram.get(MODULE) === GAME_OVER;
+    if (dead && !run.inGameOver) { run.deathsSinceProgress++; run.deaths++; run.lastDeath = run.where(); }
+    run.inGameOver = dead;
+    trace?.(run.frame + done);
+  }
+  return done;
+};
+
+// LADDER_TRACE=1 prints each room change (with module, checks and health) to stderr.
+const roomTracer = (ram, brain, shot) => {
+  if (!process.env.LADDER_TRACE) return undefined;
+  let last = -1;
+  return (frame) => {
+    shot?.(frame);
+    const room = ram.get(0x1b) ? ram.get16(0xa0) : 0x8000 | ram.get(0x8a);
+    const key = room | (ram.get(MODULE) << 16);
+    if (key === last) return;
+    last = key;
+    console.error(`[trace] ${frame} room ${room.toString(16)} module ${ram.get(MODULE).toString(16)} checks ${brain.readState().done.size} hp ${ram.get(SRAM + 0x36d)}`);
+  };
+};
+
 const climb = ({ call, ram, brain, opts, run }) => {
   const ladder = createClimb(ram);
   ladder.update();
   run.startRung = ladder.prefix();
   let checks = brain.readState().done.size;
-  let inGameOver = false;
-  for (run.frame = 0; run.frame < opts.frames; run.frame += call('WasmBotRunFrames', Math.min(CHUNK, opts.frames - run.frame))) {
+  const step = { call, ram, run, trace: roomTracer(ram, brain, run.shot) };
+  for (run.frame = 0; run.frame < opts.frames; run.frame += runChunk(step, Math.min(CHUNK, opts.frames - run.frame))) {
     brain.chooser.tick();
     const nowChecks = brain.readState().done.size;
     if (ladder.update() > 0 || nowChecks > checks) { run.lastProgress = run.frame; run.deathsSinceProgress = 0; }
     checks = nowChecks;
-    const dead = ram.get(MODULE) === GAME_OVER;
-    if (dead && !inGameOver) { run.deathsSinceProgress++; run.lastDeath = run.where(); }
-    inGameOver = dead;
     if (ladder.prefix() === LADDER.length) { run.end = 'done'; break; }
     if (run.deathsSinceProgress >= opts.deaths) { run.end = 'deaths'; break; }
     if (run.frame - run.lastProgress >= opts.stall) { run.end = 'stall'; break; }
@@ -170,7 +198,18 @@ const main = async () => {
   const brainLines = [];
   const brain = await startBrain({ root: join(here, '..', '..'), mod, call, opts, log, framesFirst: BRAIN_FIRST_FRAMES, print: (line) => brainLines.push(line) });
   if (opts.from) brain.setMinSphere(startSphere(ram));
-  const run = { lastProgress: 0, deathsSinceProgress: 0, brainLines, where: () => whereNow(mod) };
+  const shotRoom = process.env.LADDER_SHOT ? parseInt(process.env.LADDER_SHOT, 16) : -1;
+  let shots = 0;
+  const shot = shotRoom < 0 ? undefined : (frame) => {
+    if (!ram.get(0x1b) || ram.get16(0xa0) !== shotRoom || shots >= 6 || frame % 600 !== 0) return;
+    const p = call('WasmDevDumpFrame', 0);
+    const w = call('WasmDevDumpFrameWidth'); const h = call('WasmDevDumpFrameHeight');
+    const rgb = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < w * h; i++) { rgb[i * 3] = mod.HEAPU8[p + i * 4 + 2]; rgb[i * 3 + 1] = mod.HEAPU8[p + i * 4 + 1]; rgb[i * 3 + 2] = mod.HEAPU8[p + i * 4]; }
+    mkdirSync(opts.out, { recursive: true });
+    writeFileSync(join(opts.out, `shot-${shots++}-${frame}.ppm`), Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), rgb]));
+  };
+  const run = { shot, lastProgress: 0, deathsSinceProgress: 0, deaths: 0, inGameOver: false, brainLines, where: () => whereNow(mod) };
   const start = whereNow(mod);
   console.log(`ladder: ${LADDER.length} rungs, ${opts.from ? `from checkpoint ${opts.from}` : 'fresh save'}, cheats ${opts.cheats.length > 0 ? opts.cheats.join(' ') : 'off'}, ${opts.frames} frames; start ${start}`);
   const began = Date.now();
@@ -180,7 +219,7 @@ const main = async () => {
   const reachedNames = LADDER.filter((_, i) => ladder.reached[i]).map((r) => r.name);
   console.log(`rungs held: ${reachedNames.join(', ') || 'none'}`);
   const state = saveStop(mod, call, opts, log);
-  console.log(`played ${run.frame} frames in ${Math.round((Date.now() - began) / 1000)} s; stop state ${state} (replay: pnpm bot:run --state ${state} --brain)`);
+  console.log(`played ${run.frame} frames (${run.deaths} deaths) in ${Math.round((Date.now() - began) / 1000)} s; stop state ${state} (replay: pnpm bot:run --state ${state} --brain)`);
   await brain.close();
   const line = headline(ladder, why);
   const cheatRun = opts.cheats.length > 0 ? ` (cheat run: ${opts.cheats.join(' ')})` : '';
