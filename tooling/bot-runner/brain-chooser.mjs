@@ -125,7 +125,12 @@ const stillWorking = (ctx, me, status) => {
     me.roomChunks++;
     return true;
   }
-  me.chunks += status === 1 || inChestRoom(ctx, me) ? 1 : UNPLANNED_CHUNK_WEIGHT;
+  // In the dungeon of a chest the bot has no way to yet, it is exploring that dungeon for the
+  // way (a key under a pot, then the locked door to the Eastern Palace Big Key room, #139): that
+  // counts as work, not as wandering.
+  const dungeon = me.options.find((o) => o.check.id === me.current.id)?.check.dungeonId;
+  const inItsDungeon = dungeon !== undefined && ctx.dungeonAt(ctx.brain, ctx.readState(ctx.brain, ctx.mod, ctx.call).from) === dungeon;
+  me.chunks += status === 1 || inChestRoom(ctx, me) || inItsDungeon ? 1 : UNPLANNED_CHUNK_WEIGHT;
   if (me.chunks < GIVE_UP_AFTER_CHUNKS) return true;
   return status === PASSED_OVER && !me.current.steering && steerUnplanned(ctx, me);
 };

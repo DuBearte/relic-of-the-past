@@ -165,7 +165,7 @@ const enableBrain = async ({ root, mod, call, cheatsOn, log }) => {
   for (const cheat of FREE_HOOKS) if (!cheatsOn.has(cheat)) call('WasmBotSetCheat', cheat, 0);
   call('WasmBotSetHostPicksChecks', 1);
   brain.minSphere = 0;
-  return { chooser: createChooser({ brain, mod, call, log, readState, candidates, steer, goToTarget }), setMinSphere: (sphere) => { brain.minSphere = sphere; }, close: () => brain.server.close(), brain, readState: () => readState(brain, mod, call) };
+  return { chooser: createChooser({ brain, mod, call, log, readState, candidates, steer, goToTarget, dungeonAt }), setMinSphere: (sphere) => { brain.minSphere = sphere; }, close: () => brain.server.close(), brain, readState: () => readState(brain, mod, call) };
 };
 
 const startBrain = async ({ root, mod, call, opts, log, framesFirst, print = console.log }) => {
