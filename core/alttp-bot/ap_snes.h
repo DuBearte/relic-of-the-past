@@ -175,6 +175,7 @@ extern bool ap_manual_mode;
     X(dungeon_door_tilemaps,uint16_t,  0x7E19A0)   \
     X(dungeon_door_dirs,    uint16_t,  0x7E19C0)   \
     X(dungeon_chests,       uint8_t,   0x01E96C)   \
+    X(dngn_travel_dests,    uint8_t,   0x7EC000)   \
     X(dngn_stairs_0,        uint16_t,  0x000438)   \
     X(dngn_stairs_1,        uint16_t,  0x00047E)   \
     X(dngn_stairs_2,        uint16_t,  0x000482)   \

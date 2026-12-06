@@ -48,7 +48,8 @@ const crossingOf = (brain, step, from, to) => {
   const dir = dirBetween(from, to);
   if (dir === undefined) return undefined;
   const near = (from & GAME_ROOM_OW) !== 0 ? crossingNear(brain, from, to, dir) : -1;
-  return { index: dir, type: NODE_TRANSITION, near, label: `going ${DIR_NAMES[dir]}${near >= 0 ? ` near ${near.toString(16)}` : ''}` };
+  const toRoom = (from & GAME_ROOM_OW) === 0 && (to & GAME_ROOM_OW) === 0 ? to : undefined;
+  return { index: dir, type: NODE_TRANSITION, near, toRoom, label: `going ${DIR_NAMES[dir]}${near >= 0 ? ` near ${near.toString(16)}` : ''}` };
 };
 
 export { crossingOf };
