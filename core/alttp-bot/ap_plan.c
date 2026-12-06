@@ -1901,6 +1901,12 @@ goto_find(const struct ap_screen * screen, void * ctx) {
         } else if (node->type != q->type) {
             continue;
         }
+        // An exit to the overworld (attr 0x8E/0x8F) never leads to another underworld room. Its far
+        // side is unknown when the run starts inside (a checkpoint), and matched by index alone it
+        // walked Link out of the Palace of Darkness toward its boss room (#32).
+        if (q->type == NODE_TRANSITION && q->to_room >= 0 && !(q->to_room & AP_GAME_ROOM_OW) &&
+                (node->tile_attr == 0x8E || node->tile_attr == 0x8F))
+            continue;
         bool leads = false;
         if (q->type == NODE_TRANSITION && q->to_room >= 0 && XYINDOORS(screen->tl)) {
             int to = goto_leads_to(node);
