@@ -124,3 +124,6 @@ ap_plan_init();
 
 void
 ap_plan_interrupt(void);
+
+void
+ap_plan_link_died(void);

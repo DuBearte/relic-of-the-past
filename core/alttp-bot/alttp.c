@@ -97,6 +97,9 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     uint8_t sub_submodule_index = *ap_ram.sub_submodule_index;
     //LOG("Module: %x; Submodule: %x", module_index, submodule_index);
     //INFO("Module: %#x; Submodule: %#x; %d", module_index, submodule_index, frame);
+    static uint8_t last_module;
+    uint8_t prev_module = last_module;
+    last_module = module_index;
     switch (module_index) {
     case 0x07:
         if (submodule_index == 0x0E || sub_submodule_index != 0x00) {
@@ -129,6 +132,8 @@ ap_tick(uint32_t frame, uint16_t * joypad) {
     case 0x12:
         // Game over: tap A on a fresh press. Before the menu the presses do nothing; on the menu
         // the cursor starts on Save and Continue, so Link carries on from his respawn point.
+        // The task in hand belongs to the room he died in: fail its goal once, on the first frame.
+        if (prev_module != 0x12) ap_plan_link_died();
         if (frame & 1) JOYPAD_SET(A);
         return;
     default:

@@ -1912,6 +1912,19 @@ ap_plan_goto_cancel(void) {
 
 // Drop the goal being worked on without counting it as failed, so the planner picks again (a new
 // script node, such as a block puzzle, can make the current walk pointless).
+// Link died (game over started): the tasks in hand belong to the room he died in, and after
+// Continue he stands at the entrance. Fail the goal (it counts as an attempt) and drop the tasks,
+// so no task reports "done" from the wrong room.
+void
+ap_plan_link_died(void) {
+    struct ap_goal * goal = ap_active_goal;
+    ap_plan_interrupt();
+    if (goal != NULL) {
+        LOGB("Link died; failing the goal: " PRIGOAL, PRIGOALF(goal));
+        ap_goal_fail(goal);
+    }
+}
+
 void
 ap_plan_interrupt(void) {
     struct ap_task * task;
