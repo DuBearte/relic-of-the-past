@@ -397,6 +397,56 @@ ap_node_ringed(const struct ap_node * node)
 }
 
 // return -1 for failure, 0 for success, 1 for in-progress
+// Armos Knights (#139): with a bow and arrows Link keeps to the room's bottom row, lines up under
+// the nearest knight and shoots up, about three arrows a knight. The sword fight traded a heart
+// for every hit and was lost on every seed. Returns AP_ARMOS_NOT_HERE when this does not apply (no knight, no
+// bow or no arrows left: then the sword fight goes on).
+#define AP_ARMOS_NOT_HERE INT_MIN
+#define AP_ARMOS_ROW_Y 0xC8      // Link's row, from the top of the room's screen
+#define AP_ARMOS_MIN_X 0x30
+#define AP_ARMOS_MAX_X 0xC8
+#define AP_ARMOS_AIM_PX 4
+#define AP_ARMOS_DRIFT_PX 12     // turning up to aim moves Link up a little; step back past this
+static int
+ap_armos_by_bow(struct ap_task * task, uint16_t * joypad, struct ap_screen * screen)
+{
+    if (!ap_ram.inventory_base[INVENTORY_BOW] || *ap_ram.inventory_quiver == 0) return AP_ARMOS_NOT_HERE;
+    struct xy link = ap_link_xy();
+    int target = -1;
+    int target_cx = 0;
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprites[i].type != 0x53 || !ap_sprites[i].active) continue;
+        if (!XYIN(ap_sprites[i].tl, screen->tl, screen->br)) continue;
+        int cx = (ap_sprites[i].tl.x + ap_sprites[i].br.x) / 2;
+        if (target < 0 || ABS(cx - (link.x + 8)) < ABS(target_cx - (link.x + 8))) {
+            target = (int) i;
+            target_cx = cx;
+        }
+    }
+    if (target < 0) return AP_ARMOS_NOT_HERE;
+    task->timeout = 2;
+    if (*ap_ram.current_item != INVENTORY_BOW) {
+        struct ap_task * new_task = ap_task_prepend();
+        new_task->type = TASK_SET_INVENTORY;
+        new_task->item = INVENTORY_BOW;
+        snprintf(new_task->name, sizeof new_task->name, "set bow for the Armos Knights");
+        return RC_INPR;
+    }
+    int want_x = MIN(MAX(target_cx - 8, (int) screen->tl.x + AP_ARMOS_MIN_X), (int) screen->tl.x + AP_ARMOS_MAX_X);
+    int want_y = screen->tl.y + AP_ARMOS_ROW_Y;
+    if (link.y < want_y - AP_ARMOS_DRIFT_PX) {
+        JOYPAD_SET(DOWN);
+    } else if (link.x < want_x - 1) {
+        JOYPAD_SET(RIGHT);
+    } else if (link.x > want_x + 1) {
+        JOYPAD_SET(LEFT);
+    } else if (ABS(target_cx - (link.x + 8)) <= AP_ARMOS_AIM_PX) {
+        if (*ap_ram.link_direction != 0) JOYPAD_SET(UP);
+        else JOYPAD_MASH(Y, 0x08);
+    }
+    return RC_INPR;
+}
+
 static int
 ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
 {
@@ -964,6 +1014,10 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             //if (!ap_sprites[0].active) {
             //    break;
             //}
+        }
+        if (task->type == TASK_SCRIPT_KILLALL && ap_ram.overlord_types[7] == 0x19) {
+            rc = ap_armos_by_bow(task, joypad, screen);
+            if (rc != AP_ARMOS_NOT_HERE) return rc;
         }
         bool no_sword = false;
         if (task->state == 0 || task->timeout == 1) {
