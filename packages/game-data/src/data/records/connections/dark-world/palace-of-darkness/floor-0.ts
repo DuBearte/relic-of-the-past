@@ -82,10 +82,13 @@ const DW_PALACE_OF_DARKNESS_FLOOR_0_CONNECTIONS: ConnectionRecord[] = [
     id: 'connection-1002',
     screenId: 'screen-363',
     toConnectionId: 'connection-607',
-    kind: 'drop',
+    // Lands from the hole in 0x09, and the warp tile here leads back up to 0x09 (DoorRandomizer
+    // "PoD Warp Hint Warp", #57).
+    kind: 'teleport',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: false,
-    tags: [],
+    canExit: true,
+    dungeonId: 'dungeon-006',
+    tags: ['tag-076'],
   },
   {
     id: 'connection-1003',
