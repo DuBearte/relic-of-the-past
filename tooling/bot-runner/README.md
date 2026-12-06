@@ -193,21 +193,24 @@ north door, and maps 0xA9 and its neighbours on the way.
 Compares the route data (`packages/game-data` connections) with what the game core reports for every
 underworld room, and prints what doesn't match, grouped by kind:
 
-- `not-in-game`: an exitable connection between two rooms where the core has no door, staircase or
-  open border between them (a `teleport` or `hole` also passes when the room header's pit or
-  warp-door slot names its target; those slots are filled even in rooms without pits or warps, so
-  they never make a finding of their own).
-- `missing`: the core has a door, staircase or open border between two rooms the data knows, but
-  the data has no exitable connection for it.
+- `not-in-game`: an exitable connection between two rooms where the core has no door, staircase,
+  pit or warp from one to the other. The header's pit slot counts only in rooms with pit tiles, and
+  its warp slots only in rooms with warp-door tiles ((attr & 0xCF) == 0x89) on that border; a west or
+  east door object in such a room is the warp itself, not a door to the room beside it.
+- `edge-unconfirmed`: an `edge` or `door` to the room beside it with no door object behind it. Rooms
+  can also join through open floor at their border, which the door list can't show, so these need
+  the collision grids (or a walk) to settle.
+- `missing`: the core has a door, staircase, pit or warp between two rooms the data knows, but the
+  data has no exitable connection for it.
 - `split-room`: one room given several screens with no link between them (#84).
 - `no-entrance-id`, `entrance-missing`: overworld entrances without an entrance id on the connection
   or its target screen, and entrances in the game's overworld table that no connection uses.
 - `same-tiles`: two connections placed on the same tiles of a screen.
 - `unplaced`: how many exitable connections have no tile placement (a count, not a finding).
 
-A room's open borders are found from the collision grids (`WasmBuildRoomAttrGrid`): a row or column
-whose last six tiles on one side and first six on the other are floor, water or doorway tiles, on
-either layer. Caves (rooms 0x100 and up) are skipped, since several places share a room index.
+Known gap: staircases that the core's stair scan (`WasmGetRoomStairInfoFor`, tiles 0x30-0x37) does
+not report, such as stairs between floors in some palaces, show up as `not-in-game` stairs. Check
+those against the game before changing data. Caves (rooms 0x100 and up) are skipped, since several places share a room index.
 Read-only; it changes nothing. Not part of `bot:check` yet.
 
 ## Overworld edge crossings
