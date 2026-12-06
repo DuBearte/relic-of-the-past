@@ -126,6 +126,7 @@ const runChunk = ({ call, ram, run, trace }, n) => {
     const dead = ram.get(MODULE) === GAME_OVER;
     if (dead && !run.inGameOver) { run.deathsSinceProgress++; run.deaths++; run.lastDeath = run.where(); }
     run.inGameOver = dead;
+    run.rooms.add(ram.get(0x1b) ? ram.get16(0xa0) : 0x8000 | ram.get(0x8a));
     trace?.(run.frame + done);
     run.video?.tick(run.frame + done, run.caption());
   }
@@ -150,6 +151,7 @@ const climb = ({ call, ram, brain, opts, run }) => {
   const ladder = createClimb(ram);
   ladder.update();
   run.startRung = ladder.prefix();
+  run.startExtra = ladder.extra();
   let checks = brain.readState().done.size;
   run.caption = () => {
     const n = ladder.prefix();
@@ -217,10 +219,11 @@ const main = async () => {
     mkdirSync(opts.out, { recursive: true });
     writeFileSync(join(opts.out, `shot-${shots++}-${frame}.ppm`), Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), rgb]));
   };
-  const run = { shot, lastProgress: 0, deathsSinceProgress: 0, deaths: 0, inGameOver: false, brainLines, where: () => whereNow(mod) };
+  const run = { shot, lastProgress: 0, deathsSinceProgress: 0, deaths: 0, inGameOver: false, rooms: new Set(), brainLines, where: () => whereNow(mod) };
   const videoFile = opts.video === undefined ? undefined : (opts.video === 'auto' ? defaultVideoPath(opts.data, opts.from) : resolve(opts.video));
   if (videoFile) run.video = startVideo({ mod, call, file: videoFile, every: opts.videoEvery });
   const start = whereNow(mod);
+  const checksAtStart = brain.readState().done.size;
   console.log(`ladder: ${LADDER.length} rungs, ${opts.from ? `from checkpoint ${opts.from}` : 'fresh save'}, cheats ${opts.cheats.length > 0 ? opts.cheats.join(' ') : 'off'}, ${opts.frames} frames; start ${start}`);
   const began = Date.now();
   const ladder = climb({ call, ram, brain, opts, run });
@@ -236,6 +239,11 @@ const main = async () => {
   const fromRun = opts.from ? ` (from ${opts.from}, ${run.startRung} rungs held at the start)` : '';
   console.log(`ladder${cheatRun}${fromRun}: ${line}`);
   if (opts.record) { record(line); console.log(`recorded in ${RECORD}`); }
+  if (opts.summary) {
+    const checks = brain.readState().done.size;
+    writeFileSync(opts.summary, `${JSON.stringify({ from: opts.from ?? null, line, why, end: run.end, startRung: run.startRung, startExtra: run.startExtra, rungs: n, extra: ladder.extra(),
+      checksAtStart, checks, newChecks: checks - checksAtStart, rooms: run.rooms.size, deaths: run.deaths, frames: run.frame, start, stop: whereNow(mod) })}\n`);
+  }
   if (run.video) {
     const v = await run.video.finish(line);
     console.log(`video: ${v.file} (${v.seconds} s, ${v.speed}x, one frame in ${opts.videoEvery})`);

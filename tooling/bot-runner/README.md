@@ -122,6 +122,18 @@ The picture is the middle 16:9 of the wide view, scaled 3x; a caption line shows
 the rungs held, checks and deaths, and the last 6 s hold the stop line. Needs `ffmpeg` (with libass) on
 the PATH. A video is made from the ROM: never commit one. Runs without `--video` are unchanged.
 
+### Whole-game survey (`pnpm bot:survey`, #140)
+
+Plays `bot:ladder --from` every checkpoint in `checkpoints.data.mjs` (brain on, cheats off, 120,000 frames
+each by default, one after another) and writes `DATA/bot/survey/survey.md` (and `survey.json`): per
+checkpoint the rungs held at the start and the end, whether the segment passed (more rungs than at the
+start: a door checkpoint reaching its prize, a boss checkpoint winning it), new checks, rooms entered,
+deaths, a first guess at the cause and the ladder's stop line; then one line per cause and
+`segments passing: N of M`. Each run's log and stop state go to `DATA/bot/survey/<checkpoint>/`.
+`--only a,b` runs some checkpoints, `--frames N` changes the budget, and `--record` appends the
+segments line to `survey-record.txt`, which `bot:check` prints under the ladder headline.
+`bot:ladder --summary FILE` writes one run's result as JSON; the survey uses it.
+
 ### The rungs
 
 `ladder.data.mjs` is generated: `node tooling/bot-runner/ladder-gen.mjs` builds the vanilla placement

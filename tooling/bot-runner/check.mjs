@@ -13,6 +13,7 @@ const RUNNER = join(here, 'run-bot.mjs');
 const WASM = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm', 'zelda3.wasm');
 const BOT_SRC = join(here, '..', '..', 'core', 'alttp-bot');
 const LADDER_RECORD = join(here, 'ladder-record.txt');
+const SURVEY_RECORD = join(here, 'survey-record.txt');
 const PADDED_JS = join(here, '..', '..', 'apps', 'desktop', 'public', 'wasm-padded', 'zelda3.js');
 const PADDED_WASM = join(dirname(PADDED_JS), 'zelda3.wasm');
 const BUILD = join(here, '..', '..', 'core', 'wasm-build', 'build.mjs');
@@ -179,7 +180,9 @@ const summary = (r) => (r.got ? METRICS.map(([m]) => `${m} ${r.got[m]}`).join(',
 
 const ladderHeadline = () => {
   const lines = existsSync(LADDER_RECORD) ? readFileSync(LADDER_RECORD, 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#')) : [];
-  return lines.length > 0 ? `ladder headline (recorded ${lines.at(-1)})` : 'ladder headline: none recorded yet (pnpm bot:ladder --record)';
+  const head = lines.length > 0 ? `ladder headline (recorded ${lines.at(-1)})` : 'ladder headline: none recorded yet (pnpm bot:ladder --record)';
+  const seg = existsSync(SURVEY_RECORD) ? readFileSync(SURVEY_RECORD, 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#')).at(-1) : undefined;
+  return seg ? `${head}\nsurvey (recorded ${seg})` : head;
 };
 
 const main = async () => {
