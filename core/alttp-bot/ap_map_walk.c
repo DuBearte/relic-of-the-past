@@ -61,6 +61,13 @@ ap_enemy_near(struct xy link, int px)
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
 
+// Dodging a ball-and-chain trooper only helps with room to back off. Cornered (Zelda's cell, with
+// the trooper in its doorway), Link backs into the wall, walks out again and backs off again,
+// for good. After this many frames of dodging without moving, fight it instead for a while.
+#define AP_DODGE_CORNERED_FRAMES 24
+#define AP_DODGE_OFF_FRAMES 600
+static uint32_t ap_dodge_off_until;
+
 // The closest sword-vulnerable enemy within AP_DEFEND_PX, or -1. Bow-only enemies and harmless
 // sprites are left alone.
 static int
@@ -76,7 +83,8 @@ ap_enemy_to_strike(struct xy link)
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
         // A ball-and-chain trooper is rushed while its ball is reeled in: it hits from beyond reach.
-        uint32_t reach = ap_sprites[i].type == 0x6A && ap_sprites[i].ai_state < 2 ? AP_TROOPER_RUSH_PX : AP_DEFEND_PX;
+        bool rush = ap_sprites[i].ai_state < 2 || ap_frame < ap_dodge_off_until;
+        uint32_t reach = ap_sprites[i].type == 0x6A && rush ? AP_TROOPER_RUSH_PX : AP_DEFEND_PX;
         if (dist <= reach && dist < best_dist) {
             best_dist = dist;
             best = (int) i;
@@ -117,6 +125,10 @@ ap_enemy_engageable(int i, struct xy link)
 static bool
 ap_dodge_ball(uint16_t * joypad, struct xy link)
 {
+    static struct xy dodged_at;
+    static uint32_t dodged_frame;
+    static int cornered;
+    if (ap_frame < ap_dodge_off_until) return false;
     for (size_t i = 0; i < N_SPRITES; i++) {
         struct ap_sprite * e = &ap_sprites[i];
         if (!e->active || e->type != AP_SPRITE_BALL_N_CHAIN || e->ai_state < AP_BALL_N_CHAIN_SWINGING) continue;
@@ -124,6 +136,15 @@ ap_dodge_ball(uint16_t * joypad, struct xy link)
         int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
         if (abs(dx) + abs(dy) > AP_BALL_REACH_PX) continue;
         if (XYL1BOXDIST(link, e->tl, e->br) <= AP_BALL_HUG_PX) continue; // inside the ball's circle: keep fighting
+        cornered = dodged_frame + 1 == ap_frame && XYEQ(dodged_at, link) ? cornered + 1 : 0;
+        dodged_at = link;
+        dodged_frame = ap_frame;
+        if (cornered >= AP_DODGE_CORNERED_FRAMES) {
+            LOG("Cornered by sprite #%zu (ball and chain); fighting it instead of backing off", i);
+            ap_dodge_off_until = ap_frame + AP_DODGE_OFF_FRAMES;
+            cornered = 0;
+            return false;
+        }
         ap_joypad_setdir(joypad, 0);
         if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
         else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
