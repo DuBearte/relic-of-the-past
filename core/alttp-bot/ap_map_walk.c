@@ -74,6 +74,22 @@ static uint32_t ap_defend_ignore_until[N_SPRITES];
 #define AP_DODGE_OFF_FRAMES 600
 static uint32_t ap_dodge_off_until;
 
+// Some enemies can be hurt only part of the time. An Eyegore (0x83) takes sword damage only while
+// its eye is open and it chases Link (AI state 2, zelda3 Eyegore_Main); closed or opening, the
+// sword clangs off and swinging at it just walks Link into its full-heart touch. In four rooms the
+// same sprite is a Goriya instead (SpritePrep_Eyegore), which is always fair game.
+#define AP_SPRITE_GREEN_EYEGORE 0x83
+#define AP_EYEGORE_CHASING 2
+
+static bool
+ap_enemy_hurtable_now(const struct ap_sprite * e)
+{
+    if (e->type != AP_SPRITE_GREEN_EYEGORE) return true;
+    uint16_t room = *ap_ram.dungeon_room & 0xFF;
+    if (room == 0x0C || room == 0x1B || room == 0x4B || room == 0x6B) return true;
+    return e->ai_state == AP_EYEGORE_CHASING;
+}
+
 // The closest sword-vulnerable enemy within AP_DEFEND_PX, or -1. Bow-only enemies and harmless
 // sprites are left alone.
 static int
@@ -85,6 +101,7 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].type == 0 || !ap_sprites[i].active) continue;
         if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) continue;
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
+        if (!ap_enemy_hurtable_now(&ap_sprites[i])) continue;
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
@@ -122,6 +139,7 @@ ap_enemy_engageable(int i, struct xy link)
     if (i < 0 || ap_sprites[i].type == 0 || !ap_sprites[i].active) return false;
     if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) return false;
     if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) return false;
+    if (!ap_enemy_hurtable_now(&ap_sprites[i])) return false;
     uint32_t reach = ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? AP_BALL_REACH_PX + 8 : AP_ENGAGE_PX;
     return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= reach;
 }
