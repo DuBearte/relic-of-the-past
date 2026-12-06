@@ -362,6 +362,7 @@ ap_task_follow_targets(struct ap_task * task, uint16_t * joypad)
 // The killall the bot adds before walking into an anti-fairy ring; only it skips the sprites the
 // game ignores for a clear (a room script's killall keeps its old targets).
 #define AP_RING_KILLALL "killall (anti-fairy ring)"
+#define AP_ANTIFAIRY_WAITS 40 // times 8 frames: how long a kill waits for its target to leave the anti-fairies
 
 // The game's own test for a clear room (Sprite_CheckIfRoomIsClear) skips sprites with bit 0x40 of
 // their flags (0x0F60, kept in ap_ram.sprite_hitbox_idx): anti-fairies, for one.
@@ -977,9 +978,31 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                     continue;
                 if (task->type == TASK_SCRIPT_KILLALL && strcmp(task->name, AP_RING_KILLALL) == 0 && !ap_sprite_counts_for_clear(i))
                     continue; // e.g. anti-fairies: the sword can't kill them, and the room is clear without
+                if (ap_sprite_by_antifairy((int) i)) {
+                    // Wait for it to come away from the anti-fairies, or take another one.
+                    if (target == (size_t) -1) target = (size_t) -2;
+                    continue;
+                }
                 target = i;
                 LOGB("Targeting sprite #%zu (type %#x)", target, ap_sprites[target].type);
                 break;
+            }
+            static int by_antifairy_waits;
+            if (target == (size_t) -2 && by_antifairy_waits < AP_ANTIFAIRY_WAITS) {
+                by_antifairy_waits++;
+                task->timeout = 8;
+                task->state++;
+                break;
+            }
+            if (target == (size_t) -2) {
+                // It stays there: go for it after all.
+                for (size_t i = 0; i < 16 && target == (size_t) -2; i++) {
+                    if (ap_sprites[i].active && XYIN(ap_sprites[i].tl, screen->tl, screen->br)
+                            && ap_sprite_counts_for_clear(i) && ap_sprite_by_antifairy((int) i)) target = i;
+                }
+                if (target == (size_t) -2) target = (size_t) -1;
+            } else {
+                by_antifairy_waits = 0;
             }
             if (target == (size_t)-1 && task->type == TASK_SCRIPT_KILLALL && XYINDOORS(screen->tl)
                     && ap_room_is_boss_room(screen) && !ap_room_boss_beaten(screen)

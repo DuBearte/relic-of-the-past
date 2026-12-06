@@ -67,6 +67,27 @@ ap_enemy_near(struct xy link, int px)
 
 static uint32_t ap_defend_ignore_until[N_SPRITES];
 
+// A green Eyegore takes sword damage only while its eye is open (AI state 2, zelda3
+// Eyegore_Main); it wakes once Link is within 48 px. Swinging at the closed eye does nothing and
+// walking into it costs a heart, so Link waits just out of its way until the eye opens.
+#define AP_SPRITE_EYEGORE 0x83
+#define AP_EYEGORE_OPEN 2
+#define AP_EYEGORE_KEEP_PX 20
+
+// An anti-fairy (sprite 0x82) is this close to the sprite: going for it means a hit from the
+// anti-fairy, which the sword can't stop. Such an enemy is left until it comes away.
+#define AP_ANTIFAIRY_PX 20
+bool
+ap_sprite_by_antifairy(int i)
+{
+    for (size_t j = 0; j < N_SPRITES; j++) {
+        if (!ap_sprites[j].active || ap_sprites[j].type != 0x82) continue;
+        struct xy mid = XY((ap_sprites[i].tl.x + ap_sprites[i].br.x) / 2, (ap_sprites[i].tl.y + ap_sprites[i].br.y) / 2);
+        if (XYL1BOXDIST(mid, ap_sprites[j].tl, ap_sprites[j].br) <= AP_ANTIFAIRY_PX) return true;
+    }
+    return false;
+}
+
 // Dodging a ball-and-chain trooper only helps with room to back off. Cornered (Zelda's cell, with
 // the trooper in its doorway), Link backs into the wall, walks out again and backs off again,
 // for good. After this many frames of dodging without moving, fight it instead for a while.
@@ -87,6 +108,7 @@ ap_enemy_to_strike(struct xy link)
         if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) continue;
         // Not skipped when near the walk's destination: a guard beside a heart drop still hits.
         if (ap_frame < ap_defend_ignore_until[i]) continue;
+        if (ap_sprite_by_antifairy((int) i)) continue;
         uint32_t dist = XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br);
         // A ball-and-chain trooper is rushed while its ball is reeled in: it hits from beyond reach.
         bool rush = ap_sprites[i].ai_state < 2 || ap_frame < ap_dodge_off_until;
@@ -122,6 +144,7 @@ ap_enemy_engageable(int i, struct xy link)
     if (i < 0 || ap_sprites[i].type == 0 || !ap_sprites[i].active) return false;
     if (!(ap_sprites[i].attrs & SPRITE_ATTR_ENMY)) return false;
     if (ap_sprites[i].attrs & (SPRITE_ATTR_NVUL | SPRITE_ATTR_VBOW)) return false;
+    if (ap_sprite_by_antifairy(i)) return false;
     uint32_t reach = ap_sprites[i].type == AP_SPRITE_BALL_N_CHAIN ? AP_BALL_REACH_PX + 8 : AP_ENGAGE_PX;
     return XYL1BOXDIST(link, ap_sprites[i].tl, ap_sprites[i].br) <= reach;
 }
@@ -196,6 +219,16 @@ ap_defend(uint16_t * joypad, struct xy link)
     struct ap_sprite * e = &ap_sprites[engaged];
     int dx = (int) ((e->tl.x + e->br.x) / 2) - (int) (link.x + 8);
     int dy = (int) ((e->tl.y + e->br.y) / 2) - (int) (link.y + 4);
+    if (e->type == AP_SPRITE_EYEGORE && e->ai_state != AP_EYEGORE_OPEN) {
+        hurt_at = ap_frame; // the closed eye is not "takes no damage"
+        ap_joypad_setdir(joypad, 0);
+        JOYPAD_CLEAR(B);
+        if (XYL1BOXDIST(link, e->tl, e->br) < AP_EYEGORE_KEEP_PX) {
+            if (abs(dx) > abs(dy)) ap_joypad_setdir(joypad, dx < 0 ? 4 : 3);
+            else ap_joypad_setdir(joypad, dy < 0 ? 2 : 1);
+        }
+        return true;
+    }
     // Keep the axis Link already faces unless the other one is clearly longer: turning back and
     // forth on a diagonal approach leaves him facing neither way when it arrives.
     bool facing_horizontal = *ap_ram.link_direction >= 4;

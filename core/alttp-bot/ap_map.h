@@ -180,6 +180,7 @@ int ap_mantle_to_push(void);
 #define AP_SPRITE_LEVER 0x04
 int ap_lever_to_pull(void);
 bool ap_mantle_can_be_pushed(void);
+bool ap_sprite_by_antifairy(int i);
 
 struct xy
 ap_link_xy();
