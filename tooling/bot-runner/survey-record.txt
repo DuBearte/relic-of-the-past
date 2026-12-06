@@ -1,0 +1,2 @@
+# pnpm bot:survey --record (#140): segments passing, one line per recorded full survey.
+2026-12-06  segments passing: 2 of 28 (120000 frames per checkpoint, seed 1)
