@@ -364,7 +364,11 @@ int ap_node_distance_cmp(const void *a, const void *b) {
     return memcmp(a, b, sizeof(struct ap_node_distance));
 }
 
+// While set, ap_update_map_screen marks the screen's distances stale instead of recomputing them.
+bool ap_map_defer_distances = false;
+
 void ap_map_screen_update_distances(struct ap_screen * screen) {
+    screen->distances_stale = false;
     size_t n_transition_nodes = 0;
     size_t n_other_nodes = 0;
     for (struct ap_node * node = screen->node_list->next; node != screen->node_list; node = node->next) {
@@ -519,7 +523,10 @@ ap_update_map_screen(bool force)
     if (blocks_planned_for != screen && ap_blocks_plan(screen))
         blocks_planned_for = screen;
 
-    ap_map_screen_update_distances(screen);
+    if (ap_map_defer_distances)
+        screen->distances_stale = true;
+    else
+        ap_map_screen_update_distances(screen);
 
     //ap_graph_mark_done(&screen->graph);
     ap_sprites_print();

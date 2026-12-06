@@ -154,6 +154,7 @@ struct ap_screen {
     } * distances;
     size_t distances_length;
     size_t distances_capacity;
+    bool distances_stale;         // a refresh deferred them; the next reader recomputes (#153)
 };
 
 struct ap_script {
@@ -239,6 +240,10 @@ ap_joypad_setdir(uint16_t * joypad, uint8_t dir);
 
 struct ap_screen *
 ap_update_map_screen(bool force);
+
+// While set, a refresh leaves the screen's distances stale for their first reader (#153).
+extern bool ap_map_defer_distances;
+void ap_map_screen_update_distances(struct ap_screen * screen);
 
 int
 ap_pathfind_node(struct ap_node * node, bool commit, int max_distance);
