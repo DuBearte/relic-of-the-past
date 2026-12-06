@@ -173,6 +173,8 @@ struct ap_script {
 
 // The throne room's mantle (ap_map_nodes.c)
 #define AP_SPRITE_MANTLE 0xEE
+#define AP_SPRITE_PRIEST 0x73 // also Link's uncle
+#define AP_SPRITE_ZELDA 0x76
 #define AP_MANTLE_PUSHED 0x90
 int ap_mantle_to_push(void);
 #define AP_SPRITE_LEVER 0x04

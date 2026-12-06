@@ -478,6 +478,14 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 hb_br = XYOP1(hb_br, / 8);
                 hb_tl = XYOP1(hb_tl, -1);
                 hb_br = XYOP1(hb_br, +1);
+                if (ap_sprites[i].type == AP_SPRITE_PRIEST || ap_sprites[i].type == AP_SPRITE_ZELDA) {
+                    // People stop Link with a touch box of 8 by 8 at his feet, not with his whole
+                    // body, so the rows right above and below them are walkable. In the Sanctuary
+                    // the priest and Zelda stand under the door Link brings her in by, and the one
+                    // row between them and the wall is the way out of the doorway.
+                    hb_tl.y = (ap_sprites[i].hitbox_tl.y - screen->tl.y) / 8;
+                    hb_br.y = (ap_sprites[i].hitbox_br.y - screen->tl.y) / 8;
+                }
                 if (ap_sprites[i].type == AP_SPRITE_MANTLE) {
                     // The mantle hangs on the wall and only its lower edge reaches over the floor.
                     // No spare row below it: the row under its edge is the only way along the

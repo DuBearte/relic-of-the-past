@@ -1170,6 +1170,10 @@ ap_goal_score(struct ap_goal * goal, int max_score)
         // A lever to pull: done once it is down.
         if (goal_is_pull(goal) && goal->node->screen->dungeon_room == screen->dungeon_room && ap_lever_to_pull() < 0)
             return GOAL_SCORE_COMPLETE;
+        // ... and only worth pulling from its own room: it opens that room's shutters, and from
+        // the far side of them Link would walk back through just to pull it.
+        if (goal_is_pull(goal) && goal->node->screen->dungeon_room != screen->dungeon_room)
+            return GOAL_SCORE_GT_LIMIT;
         // A mantle to push: done once it stands aside, and nothing to do in the room without it.
         if (goal_is_push(goal) && goal->node->screen->dungeon_room == screen->dungeon_room && ap_mantle_to_push() < 0)
             return GOAL_SCORE_COMPLETE;
