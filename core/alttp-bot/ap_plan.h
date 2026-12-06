@@ -68,6 +68,7 @@ ap_goal_add(enum ap_goal_type type, struct ap_node * node);
     X(SCRIPT_SEQUENCE) \
     X(SCRIPT_KILLALL) \
     X(SCRIPT_KILLDROPS) \
+    X(SCRIPT_PUSH) \
     X(BOMB) \
     X(HOOKSHOT) \
     X(COLLECT_DROP) \

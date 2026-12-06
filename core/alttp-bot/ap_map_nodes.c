@@ -567,7 +567,13 @@ static const struct ap_script ap_script_kill_key = {
 static const struct ap_script ap_script_kill_boss = {
     .start_item = -1, .type = SCRIPT_KILLALL, .name = "kill boss",
 };
-static const struct ap_script * const ap_kill_scripts[] = { &ap_script_kill_key, &ap_script_kill_boss };
+// The throne room's mantle (sprite 0xEE) covers the door to the sewers. The game slides it aside
+// while Link pushes it to the right with Zelda following and the lamp in the bag
+// (Sprite_EE_MovableMantle); it stops once its counter reaches AP_MANTLE_PUSHED.
+static const struct ap_script ap_script_push_mantle = {
+    .start_item = -1, .type = SCRIPT_PUSH, .name = "push mantle",
+};
+static const struct ap_script * const ap_kill_scripts[] = { &ap_script_kill_key, &ap_script_kill_boss, &ap_script_push_mantle };
 
 static bool
 ap_sprite_is_boss(uint8_t type) {
@@ -621,13 +627,91 @@ ap_screen_add_kill_node(struct ap_screen * screen, const struct ap_script * scri
     new_node->br = XYOP1(at, +15);
     new_node->script = script;
     snprintf(new_node->name, sizeof new_node->name, "Script: %s", script->name);
-    LOGB("Room %s needs a fight: %s at " PRIXY, screen->name, script->name, PRIXYF(at));
+    LOGB("Room %s gets a goal: %s at " PRIXY, screen->name, script->name, PRIXYF(at));
     ap_screen_add_raw_node(screen, new_node);
 }
 
+// The slot of a mantle still to be pushed in the room Link is in, or -1.
+int
+ap_mantle_to_push(void) {
+    for (size_t i = 0; i < 16; i++) {
+        if (ap_sprites[i].active && ap_sprites[i].type == AP_SPRITE_MANTLE && ap_ram.sprite_g[i] != AP_MANTLE_PUSHED)
+            return (int) i;
+    }
+    return -1;
+}
+
+// Whether the game would move the mantle for Link now.
+bool
+ap_mantle_can_be_pushed(void) {
+    return *ap_ram.sram_tagalong == 1 && ap_ram.inventory_base[INVENTORY_LAMP] != 0;
+}
+
+// The planner keeps Link's path a cell clear of a blocking sprite, so the push starts two cells
+// further left than his body's width.
+#define AP_MANTLE_STAND_OFF 32
+
+// A mantle Link can push gets a goal, whichever layer of the room he is on. Its node is where he
+// starts pushing: on the floor below its left end.
+static void
+ap_screen_add_push_node(void) {
+    int i = ap_mantle_to_push();
+    if (i < 0 || !ap_mantle_can_be_pushed())
+        return;
+    // The mantle may stand on the room's other layer, which is a screen of its own.
+    struct ap_screen * screen = map_screens[XYMAPSCREEN(ap_sprites[i].tl)];
+    if (screen == NULL)
+        return;
+    struct xy at = XY(ap_sprites[i].tl.x - AP_MANTLE_STAND_OFF, ap_sprites[i].br.y - 8);
+    // Down to the first row Link can stand in.
+    for (int step = 0; step < 6; step++, at.y += 8) {
+        if (ap_map_attr(at) == 0 && ap_map_attr(XYOP2(at, +, XY(15, 15))) == 0)
+            break;
+    }
+    at = XYOP1(at, & ~7);
+    ap_screen_add_kill_node(screen, &ap_script_push_mantle, at);
+}
+
+// Floor Link can stand on and walk back to: bare floor, or the shallow water that covers the whole
+// floor of a sewer room (the key rat's room has no bare floor at all).
+static bool
+ap_plain_floor(struct xy xy) {
+    uint16_t attr = ap_map_attr(xy);
+    return attr == 0x00 || attr == 0x09;
+}
+
+static bool
+ap_plain_floor_under(struct xy xy) {
+    return ap_plain_floor(xy) && ap_plain_floor(XYOP2(xy, +, XY(15, 0)))
+        && ap_plain_floor(XYOP2(xy, +, XY(0, 15))) && ap_plain_floor(XYOP2(xy, +, XY(15, 15)));
+}
+
+// Where a kill goal's node goes: the spot Link stands on, or the nearest floor straight up, down,
+// left or right of it when he stands in a doorway (he stops there after walking in, and with
+// nothing else to do in the room he would never step out of it).
+#define AP_FLOOR_NEAR_PIXELS 64
+static bool
+ap_floor_near(const struct ap_screen * screen, struct xy * at) {
+    if (ap_plain_floor_under(*at))
+        return true;
+    static const struct xy steps[4] = { { 0, -8 }, { 0, 8 }, { -8, 0 }, { 8, 0 } };
+    for (int n = 1; n <= AP_FLOOR_NEAR_PIXELS / 8; n++) {
+        for (size_t d = 0; d < ARRAYLEN(steps); d++) {
+            struct xy xy = XY(at->x + steps[d].x * n, at->y + steps[d].y * n);
+            if (!XYIN(xy, screen->tl, screen->br) || !XYIN(XYOP1(xy, +15), screen->tl, screen->br))
+                continue;
+            if (ap_plain_floor_under(xy)) {
+                *at = xy;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Run each frame for the room Link is in: an enemy carrying a key, or a boss not yet beaten, gets a
-// kill goal. The goal's node is where Link stands (on plain floor, so not in a doorway), which is
-// a spot the planner can walk back to.
+// kill goal. The goal's node is where Link stands (on plain floor, so not in a doorway: see
+// ap_floor_near), which is a spot the planner can walk back to.
 void
 ap_map_add_kill_nodes_to_screen(struct ap_screen * screen) {
     if (screen == NULL || !XYINDOORS(screen->tl))
@@ -635,8 +719,8 @@ ap_map_add_kill_nodes_to_screen(struct ap_screen * screen) {
     struct xy link = ap_link_xy();
     if (!XYIN(link, screen->tl, screen->br))
         return;
-    if (ap_map_attr(link) != 0 || ap_map_attr(XYOP2(link, +, XY(15, 0))) != 0
-            || ap_map_attr(XYOP2(link, +, XY(0, 15))) != 0 || ap_map_attr(XYOP2(link, +, XY(15, 15))) != 0)
+    ap_screen_add_push_node();
+    if (!ap_floor_near(screen, &link))
         return;
 
     bool key_carrier = false;

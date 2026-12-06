@@ -164,9 +164,16 @@ struct ap_script {
         SCRIPT_SEQUENCE,
         SCRIPT_KILLALL,
         SCRIPT_KILLDROPS,
+        SCRIPT_PUSH,        // push a sprite aside: hold right against its left side
     } type;
     char name[32];
 };
+
+// The throne room's mantle (ap_map_nodes.c)
+#define AP_SPRITE_MANTLE 0xEE
+#define AP_MANTLE_PUSHED 0x90
+int ap_mantle_to_push(void);
+bool ap_mantle_can_be_pushed(void);
 
 struct xy
 ap_link_xy();

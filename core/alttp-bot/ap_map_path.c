@@ -478,6 +478,12 @@ ap_pathfind_local(struct ap_screen * screen, struct xy start_xy, struct xy desti
                 hb_br = XYOP1(hb_br, / 8);
                 hb_tl = XYOP1(hb_tl, -1);
                 hb_br = XYOP1(hb_br, +1);
+                if (ap_sprites[i].type == AP_SPRITE_MANTLE) {
+                    // The mantle hangs on the wall and only its lower edge reaches over the floor.
+                    // Link touches it with his lower half (8 pixels below his top-left), so the
+                    // row under it stays free: it is the only way along the wall behind the thrones.
+                    hb_br.y = (ap_sprites[i].hitbox_br.y - 8 - screen->tl.y) / 8;
+                }
                 /*
                 if (i == 11) {
                     LOG(TERM_BOLD("11:") " " PRIXYV, PRIXYVF(center));
