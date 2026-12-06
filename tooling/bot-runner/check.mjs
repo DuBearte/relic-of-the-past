@@ -143,7 +143,8 @@ const playRun = async (opts, run) => {
 const paddedCore = () => {
   if (existsSync(PADDED_WASM) && statSync(PADDED_WASM).mtimeMs >= statSync(WASM).mtimeMs) return undefined;
   console.log('building the padded core for the determinism check (node core/wasm-build/build.mjs --layout-pad 65536)');
-  const r = spawnSync(process.execPath, [BUILD, '--layout-pad', String(LAYOUT_PAD)], { encoding: 'utf8', windowsHide: true });
+  // The build prints a lot (compiler warnings); past spawnSync's 1 MiB default it reports a failure.
+  const r = spawnSync(process.execPath, [BUILD, '--layout-pad', String(LAYOUT_PAD)], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? undefined : `building the padded core failed: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' | ')}`;
 };
 
