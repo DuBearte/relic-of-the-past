@@ -16,6 +16,7 @@ and climbs the ladder in tooling/bot-runner/ladder.data.mjs. Ends with one line:
   --out DIR      where the stop state, map and log go (default DATA/bot/ladder)
   --video FILE   save the run as an mp4 (FILE, or auto: DATA/bot/videos/ladder-<from>-<time>.mp4); needs ffmpeg
   --video-every N  keep one frame in N (1 to 60, default 30: 15x speed at 30 fps)
+  --summary FILE write the result as one JSON line (used by pnpm bot:survey)
   --record       append the headline to tooling/bot-runner/ladder-record.txt (fresh save, no cheats only)`;
 
 const VALUE_OPTIONS = {
@@ -30,6 +31,7 @@ const VALUE_OPTIONS = {
   '--seed': (o, v) => { o.seed = Number(v); },
   '--wasm': (o, v) => { o.wasm = resolve(v); },
   '--video': (o, v) => { o.video = v; },
+  '--summary': (o, v) => { o.summary = resolve(v); },
   '--video-every': (o, v) => { o.videoEvery = Number(v); },
 };
 

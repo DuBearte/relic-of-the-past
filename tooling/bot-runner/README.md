@@ -136,6 +136,17 @@ It also rewrites `ref-playthrough-moves.txt` (committed, ids only): every distin
 `bot:audit-routes` reads it: a room link the core does not show but the playthrough walked is
 `proven-by-replay`, and a move with no exitable connection in the data is `replay-missing`
 (`replay-world-warp` for mirror and portal moves between the worlds).
+### Whole-game survey (`pnpm bot:survey`, #140)
+
+Plays `bot:ladder --from` every checkpoint in `checkpoints.data.mjs` (brain on, cheats off, 120,000 frames
+each by default, one after another) and writes `DATA/bot/survey/survey.md` (and `survey.json`): per
+checkpoint the rungs held at the start and the end, whether the segment passed (more rungs than at the
+start: a door checkpoint reaching its prize, a boss checkpoint winning it), new checks, rooms entered,
+deaths, a first guess at the cause and the ladder's stop line; then one line per cause and
+`segments passing: N of M`. Each run's log and stop state go to `DATA/bot/survey/<checkpoint>/`.
+`--only a,b` runs some checkpoints, `--frames N` changes the budget, and `--record` appends the
+segments line to `survey-record.txt`, which `bot:check` prints under the ladder headline.
+`bot:ladder --summary FILE` writes one run's result as JSON; the survey uses it.
 
 ### The rungs
 

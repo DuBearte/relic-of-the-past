@@ -41,6 +41,7 @@
     "bot:check": "node tooling/bot-runner/check.mjs",
     "bot:ladder": "node tooling/bot-runner/ladder.mjs",
     "bot:ref-replay": "node tooling/bot-runner/ref-replay.mjs",
+    "bot:survey": "node tooling/bot-runner/survey.mjs",
     "bot:audit-routes": "node tooling/bot-runner/audit-routes.mjs",
     "bot:audit-verify": "node tooling/bot-runner/audit-verify.mjs",
     "prebuild": "pnpm run ensure-wasm && pnpm run ensure-apworld",
