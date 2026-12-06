@@ -23,6 +23,11 @@
 #define GOAL_SCORE_COMPLETE         (-2)
 #define AP_BOMB_STEP_BACK_FRAMES 20
 #define AP_BOMB_FUSE_FRAMES 300
+// After a node the host asked for is reached, the bot waits this long for the host's next request
+// before choosing its own goals (the host's chunk is 600 frames).
+#define AP_GOTO_HOLD_FRAMES 600
+static uint64_t ap_goto_hold_until = 0;
+
 static int ap_goal_score(struct ap_goal * goal, int max_cost);
 
 const char * const ap_goal_type_names[] = {
@@ -1058,6 +1063,10 @@ ap_goal_complete(struct ap_goal * goal)
     if (goal == ap_forced_goal) {
         LOGB("Reached the requested node: " PRIGOAL, PRIGOALF(goal));
         ap_forced_goal = NULL;
+        // The host asks again within one of its chunks; until then, stay rather than wander off
+        // on an exploration goal (it took Link out of the Eastern Palace between hand-offs, #107).
+        if (ap_plan_host_picks_checks)
+            ap_goto_hold_until = ap_frame + AP_GOTO_HOLD_FRAMES;
     }
 
     switch (goal->type) {
@@ -1107,6 +1116,8 @@ static bool ap_forced_goal_rechecked = false;
 static void
 ap_goal_evaluate()
 {
+    if (ap_forced_goal == NULL && ap_frame < ap_goto_hold_until)
+        return;
     ap_update_map_screen(true);
     if (ap_active_goal == NULL && !ap_new_goals)
         return;
@@ -1556,6 +1567,7 @@ ap_plan_goto_near(uint16_t game_room, uint8_t game_index, uint8_t node_type, int
     if (goal == NULL) return -1;
     ap_forced_goal = goal;
     ap_forced_goal_rechecked = false;
+    ap_goto_hold_until = 0;
     ap_active_goal = NULL;
     ap_new_goals = true;
     ap_manual_mode = false;
