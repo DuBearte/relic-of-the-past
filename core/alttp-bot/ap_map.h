@@ -167,6 +167,7 @@ struct ap_script {
         SCRIPT_PUSH,        // push a sprite aside: hold right against its left side
     } type;
     char name[32];
+    bool spent;   // a block puzzle script that has run (ap_blocks.c): its targets may be tried again
 };
 
 // The throne room's mantle (ap_map_nodes.c)

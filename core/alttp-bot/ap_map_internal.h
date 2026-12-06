@@ -22,6 +22,7 @@ struct ap_target {
     uint16_t joypad;
     uint16_t joypad_mask;
     uint8_t hook_dir; // != DIR_NONE: reach this target by firing the hookshot that way (from the target before it)
+    bool exact;       // reached only on this very pixel (lining up to push a block)
 };
 
 // A hookshot hop waiting to be fired (set by ap_follow_targets, taken by ap_hook_take_request)

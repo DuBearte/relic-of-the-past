@@ -120,3 +120,6 @@ ap_plan_resume(void);
 
 void
 ap_plan_init();
+
+void
+ap_plan_interrupt(void);

@@ -25,6 +25,14 @@ struct ap_game_totals {
     int n_chests;
 };
 
+// A pushable block of the room Link is in (ap_blocks.c), in the game's room coordinates.
+struct ap_push_block {
+    uint16_t x, y;      // top-left, pixels, within the 512 px room
+    uint8_t lower;      // on the lower layer (BG1)
+    uint8_t pushed;     // already pushed this visit (a block moves once)
+};
+#define AP_PUSH_BLOCKS_MAX 16
+
 struct ap_snes9x {
     uint8_t * (*base)(uint32_t addr);
     int (*save)(const char * filename);
@@ -42,6 +50,8 @@ struct ap_snes9x {
     // memory as if Link stood in it, call ap_map_prebuild_here, then put game memory back exactly.
     // 0 on success.
     int (*prebuild_room)(uint16_t room);
+    // Optional (NULL = no block puzzles): fill |out| with the current room's pushable blocks; count.
+    int (*push_blocks)(struct ap_push_block * out, int max);
 };
 
 // in ap_snes.c
