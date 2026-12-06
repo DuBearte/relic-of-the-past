@@ -610,7 +610,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (task->state == 2) { JOYPAD_SET(A); task->state = 3; }
             else { JOYPAD_CLEAR(A); task->state = 2; }
             if (*ap_ram.item_recv_method == 1) {
-                ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
+                // A chest past its area's slot count (the Sanctuary's, fifth in the sewers' four)
+                // has no item slot to book the find on; the chest is opened all the same.
+                if (task->node->item_loc != NULL) ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
                 task->timeout = 64;
                 task->state = 4;
             }

@@ -706,7 +706,8 @@ ap_screen_add_pull_node(void) {
         if (ap_map_attr(at) == 0 && ap_map_attr(XYOP2(at, +, XY(15, 15))) == 0)
             break;
     }
-    ap_screen_add_kill_node(screen, &ap_script_pull_lever, at);
+    // The lever is up again every time the room loads, and the shutters with it.
+    ap_goal_renew(GOAL_SCRIPT, ap_screen_add_kill_node(screen, &ap_script_pull_lever, at));
 }
 
 // Floor Link can stand on and walk back to: bare floor, or the shallow water that covers the whole
