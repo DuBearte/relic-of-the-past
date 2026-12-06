@@ -37,7 +37,7 @@ const LW_OVERWORLD_SOUTH_HYRULE_CONNECTIONS: ConnectionRecord[] = [
     toConnectionId: 'connection-143',
     kind: 'edge',
     placement: { form: 'area', tiles: [], rect: { x: 0, y: 0, w: 0, h: 0 } },
-    canExit: true,
+    canExit: false,
     tags: [],
   },
   {
