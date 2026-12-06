@@ -7,6 +7,7 @@ const STEERS_PER_UNPLANNED_CHEST = 2;
 const NEW_ROOMS_PATIENCE = 12;
 const EXPLORE_AFTER_GIVING_UP = 10;
 const PASSED_OVER = 2;
+const SAME_STEP_LIMIT = 4;
 
 const createBackoff = () => {
   const entries = new Map();
@@ -27,6 +28,16 @@ const createBackoff = () => {
 };
 
 
+// The bot reaches the step it was steered to, the next pick steers it to the very same step, and
+// so on: it walks off between picks and the step after this one is not walkable. Counted here so
+// the check is given up and the step blocked instead of repeating until the run ends.
+const sameStepAgain = (me) => {
+  const key = me.current?.steering ? `${me.current.id}|${me.current.steering}` : null;
+  me.sameStep = key !== null && key === me.lastStep ? me.sameStep + 1 : 1;
+  me.lastStep = key;
+  return key !== null && me.sameStep >= SAME_STEP_LIMIT;
+};
+
 const pick = (ctx, me) => {
   const { brain, mod, call, log, readState, candidates, steer, goToTarget } = ctx;
   const state = readState(brain, mod, call);
@@ -34,6 +45,11 @@ const pick = (ctx, me) => {
   me.current = goToTarget(brain, call, log, me.options) ?? steer({ brain, call, log, blocked: me.blocked }, me.options);
   me.chunks = 0;
   me.newRooms = 0;
+  if (sameStepAgain(me)) {
+    log(`[brain] ${me.current.name}: the step through ${me.current.steering} was reached ${SAME_STEP_LIMIT} times running and led no further`);
+    giveUp(ctx, me);
+    me.current = null;
+  }
   if (!me.current && !me.idleSaid) log(`[brain] nothing to go for from ${state.from} (${me.options.length} unopened chests); the bot explores on its own`);
   me.idleSaid = !me.current;
 };
@@ -86,7 +102,7 @@ const settle = (ctx, me) => {
 };
 
 const createChooser = (ctx) => {
-  const me = { backoff: createBackoff(), blocked: new Set(), steeredFor: new Map(), roomsSeen: new Set(), newRooms: 0, current: null, chunks: 0, idleSaid: false, options: [] };
+  const me = { backoff: createBackoff(), blocked: new Set(), steeredFor: new Map(), roomsSeen: new Set(), newRooms: 0, sameStep: 0, lastStep: null, current: null, chunks: 0, idleSaid: false, options: [] };
   const tick = () => {
     me.backoff.tick();
     if (me.current && !settle(ctx, me)) return;
