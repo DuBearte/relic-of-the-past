@@ -778,6 +778,9 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
                         task->state = 2;
                     }
                 }
+                // Link cannot walk out through a door with a pot over his head (he stops on the
+                // threshold): throw it first. He kept one from a house's pots and stayed inside.
+                if (*ap_ram.carrying_bit7) JOYPAD_MASH(A, 0x01);
                 ap_joypad_setdir(joypad, task->direction);
                 break;
             }
