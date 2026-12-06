@@ -603,7 +603,8 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             if (*ap_ram.link_state == LINK_STATE_RECVING_ITEM || *ap_ram.link_state == LINK_STATE_RECVING_ITEM2 || *ap_ram.recving_item) {
                 // Holding item (uncle)
                 LOGB("holding item");
-                ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
+                // Zelda's node holds no item; a stale "receiving" byte must not be booked on it.
+                if (task->node->item_loc != NULL) ap_item_loc_set_raw(task->node->item_loc, *ap_ram.recving_item);
                 task->timeout = 128;
                 task->state++;
             }
@@ -613,7 +614,7 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
             }
             if (task->node->sprite_type == 0x76) {
                 // Zelda hands nothing over; she follows once her text is through
-                if (*ap_ram.sram_tagalong == 1) return RC_DONE;
+                if (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2) return RC_DONE;
             }
             break;
         case 2:
@@ -1064,7 +1065,8 @@ ap_goal_score(struct ap_goal * goal, int max_score)
     case GOAL_NPC:
         //score += 1000;
         // Zelda in her cell: done once she follows Link
-        if (goal_is_follower(goal) && *ap_ram.sram_tagalong == 1) return GOAL_SCORE_COMPLETE;
+        // ... or once she has been taken to the Sanctuary (the game's progress byte is 2 or more).
+        if (goal_is_follower(goal) && (*ap_ram.sram_tagalong == 1 || *ap_ram.sram_progress1 >= 2)) return GOAL_SCORE_COMPLETE;
         break;
     case GOAL_SCRIPT:
         break;
