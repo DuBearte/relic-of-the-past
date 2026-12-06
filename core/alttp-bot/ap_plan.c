@@ -994,6 +994,23 @@ ap_task_evaluate(struct ap_task * task, uint16_t * joypad)
     return RC_INPR;
 }
 
+// A pot in the room of a chest the host asked for that a floor switch reveals, while no switch is
+// known there: the switch may be under the pot (the Eastern Palace Big Key Chest's is under pot
+// 0x72 in room 0xB8, #96). Such pots are worth walking to from another screen.
+static bool
+ap_pickup_serves_forced(const struct ap_goal * goal)
+{
+    if (ap_forced_goal == NULL || ap_forced_goal->type != GOAL_CHEST || goal->node == NULL)
+        return false;
+    const struct ap_screen * chest_screen = ap_forced_goal->node->screen;
+    if (chest_screen->dungeon_room == (uint16_t) -1 || goal->node->screen->dungeon_room != chest_screen->dungeon_room)
+        return false;
+    bool unlockable = false;
+    const struct ap_room_tag * tag = NULL;
+    return ap_node_islocked(ap_forced_goal->node, &unlockable, &tag) && !unlockable && tag != NULL &&
+        (tag->action == ROOM_ACTION_SWITCH_TOGGLE || tag->action == ROOM_ACTION_SWITCH_HOLD);
+}
+
 static int
 ap_goal_score(struct ap_goal * goal, int max_score)
 {
@@ -1041,7 +1058,7 @@ ap_goal_score(struct ap_goal * goal, int max_score)
     switch (goal->type) {
     case GOAL_PICKUP:
         score += 0;
-        if (goal->node->screen != screen) {
+        if (goal->node->screen != screen && !ap_pickup_serves_forced(goal)) {
             return GOAL_SCORE_UNSATISFIABLE;
         }
         if (ap_map_attr(goal->node->tl) == 0x27) {
@@ -1230,6 +1247,18 @@ retry_new_goal:;
             goto retry_new_goal;
         } else {
             LOG("Requested goal passed over (%s): " PRIGOAL, forced == GOAL_SCORE_UNSATISFIABLE ? "no path" : "too far", PRIGOALF(ap_forced_goal));
+            // The chest may be waiting on a switch under one of its room's pots: lift those first.
+            int pot_score = INT_MAX;
+            for (struct ap_goal * goal = ap_goal_list->next; goal != ap_goal_list; goal = goal->next) {
+                if (goal->type != GOAL_PICKUP || !ap_pickup_serves_forced(goal)) continue;
+                // last_score is capped at the best goal's score; these need their own distance.
+                int score = ap_goal_score(goal, GOAL_SCORE_GT_LIMIT);
+                if (score < 0 || score == GOAL_SCORE_UNSATISFIABLE || score == GOAL_SCORE_GT_LIMIT) continue;
+                if (score < pot_score) {
+                    pot_score = score;
+                    min_goal = goal;
+                }
+            }
         }
     }
     // A follower waiting in the room Link stands in is fetched before the host's next request:
@@ -1701,7 +1730,9 @@ ap_plan_goto_active(void) {
 // over because it can't plan a way there now.
 bool
 ap_plan_goto_working(void) {
-    return ap_forced_goal != NULL && ap_active_goal == ap_forced_goal;
+    if (ap_forced_goal == NULL || ap_active_goal == NULL) return false;
+    return ap_active_goal == ap_forced_goal ||
+        (ap_active_goal->type == GOAL_PICKUP && ap_pickup_serves_forced(ap_active_goal));
 }
 
 // Stop working on the node asked for with ap_plan_goto (the host gave up on it).
