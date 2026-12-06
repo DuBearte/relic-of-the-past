@@ -12,8 +12,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NAV_QUERIES = 2048;
 const DEVELOPER_TOOLS = 0x40000000;
 const ROOMS = 0x128;
-const EDGE = 8;
-const FAR_EDGE = 56;
+const EDGE = 12;
+const FAR_EDGE = 52;
 const STAIR_RECORD = 4;
 const DOOR_RECORD = 7;
 
@@ -46,7 +46,7 @@ const doorTarget = (room, dir, col, row) => {
 };
 
 // Every room the core says room |room| leads to, with how: door, stairs, warp, pit, open edge.
-const coreLinks = (mod, call, room) => {
+const coreLinks = (mod, call, room, warpW, warpE) => {
   const links = new Map();
   const add = (to, how) => { if (to !== room && to >= 0 && to < ROOMS) links.set(to, [...(links.get(to) ?? []), how]); };
   const H = mod.HEAPU8;
@@ -54,7 +54,10 @@ const coreLinks = (mod, call, room) => {
   if (H[p] === 1) {
     for (let i = 0; i < H[p + 1]; i++) {
       const o = p + 3 + i * DOOR_RECORD;
-      add(doorTarget(room, H[o], H[o + 1], H[o + 2]), `door ${['N', 'S', 'W', 'E'][H[o]]}`);
+      const target = doorTarget(room, H[o], H[o + 1], H[o + 2]);
+      // A west or east door in a room with warp-door tiles on that border is the warp itself.
+      if ((H[o] === 2 && target === room - 1 && warpW) || (H[o] === 3 && target === room + 1 && warpE)) continue;
+      add(target, `door ${['N', 'S', 'W', 'E'][H[o]]}`);
     }
   }
   p = call('WasmGetRoomStairInfoFor', room);
@@ -68,37 +71,12 @@ const hex = (n) => `0x${n.toString(16)}`;
 
 const GRID = 64;
 const LOWER = 0x1000;
-const DOORWAY_DEPTH = 6;
-// Tiles Link can stand on at a room's edge: floor, water, and doorway tiles (0x80-0x9F walkways
-// between rooms, 0xF0-0xFF locked or shutter doors).
-const passable = (a) => a === 0x00 || a === 0x08 || a === 0x09 || (a >= 0x80 && a <= 0x9f) || a >= 0xf0;
-
 const roomGrid = (mod, call, room, cache) => {
   if (!cache.has(room)) {
     const p = call('WasmBuildRoomAttrGrid', room);
-    cache.set(room, mod.HEAPU8.slice(p, p + 2 * LOWER));
+    cache.set(room, { grid: mod.HEAPU8.slice(p, p + 2 * LOWER) });
   }
   return cache.get(room);
-};
-
-// Whether the shared border of two side-by-side rooms has a tile Link can cross: on either layer,
-// a row (or column) whose last tiles in |a| and first tiles in |b| are passable.
-const borderOpen = (mod, call, a, b, cache) => {
-  const ga = roomGrid(mod, call, a, cache);
-  const gb = roomGrid(mod, call, b, cache);
-  const east = b === a + 1;
-  for (const layer of [0, LOWER]) {
-    for (let i = 0; i < GRID; i++) {
-      let ok = true;
-      for (let d = 0; d < DOORWAY_DEPTH && ok; d++) {
-        const ta = east ? ga[layer + i * GRID + (GRID - 1 - d)] : ga[layer + (GRID - 1 - d) * GRID + i];
-        const tb = east ? gb[layer + i * GRID + d] : gb[layer + d * GRID + i];
-        ok = passable(ta) && passable(tb);
-      }
-      if (ok) return true;
-    }
-  }
-  return false;
 };
 
 const indoorRoom = (screen) => screen?.gameId?.roomIndex;
@@ -116,23 +94,26 @@ const auditRooms = (data, mod, call, findings) => {
   const rooms = new Set([...byRoom.keys(), ...[...byRoom.values()].flat().map((l) => l.to)]);
   const cache = new Map();
   for (const room of [...rooms].sort((a, b) => a - b)) {
-    const { links, travel } = coreLinks(mod, call, room);
-    for (const next of [room + 1, room + 16]) {
-      if (next < 0x100 && (next !== room + 1 || room % 16 !== 15) && borderOpen(mod, call, room, next, cache)) {
-        links.set(next, [...(links.get(next) ?? []), 'open edge']);
-      }
-    }
-    for (const prev of [room - 1, room - 16]) {
-      if (prev >= 0 && (prev !== room - 1 || room % 16 !== 0) && borderOpen(mod, call, prev, room, cache)) {
-        links.set(prev, [...(links.get(prev) ?? []), 'open edge']);
-      }
-    }
-    // The header's pit and warp-door slots are filled even in rooms without pits or warp doors, so
-    // they only vouch for a hole or teleport the data already has; they never count as missing.
-    const travelTo = new Set([travel[0], travel[3], travel[4]].filter(Boolean));
+    // The header's pit and warp slots are filled even in rooms without pits or warps. They count
+    // only when the room has the tiles that use them (dungeon.c, player.c): a pit tile for slot 0,
+    // warp-door tiles ((attr & 0xCF) == 0x89) on the west or east border for slots 3 and 4.
+    const { grid } = roomGrid(mod, call, room, cache);
+    const has = (test) => { for (let i = 0; i < 2 * LOWER; i++) if (test(grid[i], i % GRID)) return true; return false; };
+    const warpTile = (a) => (a & 0xcf) === 0x89;
+    const warpW = has((a, col) => col < EDGE && warpTile(a));
+    const warpE = has((a, col) => col >= FAR_EDGE && warpTile(a));
+    const { links, travel } = coreLinks(mod, call, room, warpW, warpE);
+    if (travel[0] && has((a) => a === 0x20 || (a >= 0xb0 && a <= 0xbd))) links.set(travel[0], [...(links.get(travel[0]) ?? []), 'pit']);
+    if (travel[3] && warpW) links.set(travel[3], [...(links.get(travel[3]) ?? []), 'warp W']);
+    if (travel[4] && warpE) links.set(travel[4], [...(links.get(travel[4]) ?? []), 'warp E']);
+    links.delete(room);
     const dataTo = new Set((byRoom.get(room) ?? []).map((l) => l.to));
     for (const { c, to } of byRoom.get(room) ?? []) {
-      if (!links.has(to) && !((c.kind === 'teleport' || c.kind === 'hole' || c.kind === 'drop') && travelTo.has(to))) findings.push(['not-in-game', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the core reports no door, stairs or warp from ${hex(room)} to ${hex(to)}`]);
+      if (links.has(to)) continue;
+      const neighbour = [room - 16, room + 16, room - 1, room + 1].includes(to) && (c.kind === 'edge' || c.kind === 'door');
+      if (neighbour) findings.push(['edge-unconfirmed', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no door object or stairs; an open border would need the collision grids to confirm`]);
+      else if (c.kind === 'stairs' || c.kind === 'teleport') findings.push(['needs-walking-verifier', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no staircase or warp to ${hex(to)} the core reports; some stairs between floors are not in its stair scan, so only a walk can tell (#57)`]);
+      else findings.push(['not-in-game', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the core reports no door, stairs, pit or warp from ${hex(room)} to ${hex(to)}`]);
     }
     for (const [to, how] of links) {
       if (!dataTo.has(to) && rooms.has(to)) findings.push(['missing', `room ${hex(room)} -> ${hex(to)} (${how.join(', ')}): no exitable connection in the data`]);
