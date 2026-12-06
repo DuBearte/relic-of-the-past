@@ -112,6 +112,7 @@ const auditRooms = (data, mod, call, findings) => {
       if (links.has(to)) continue;
       const neighbour = [room - 16, room + 16, room - 1, room + 1].includes(to) && (c.kind === 'edge' || c.kind === 'door');
       if (neighbour) findings.push(['edge-unconfirmed', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no door object or stairs; an open border would need the collision grids to confirm`]);
+      else if (c.kind === 'stairs' || c.kind === 'teleport') findings.push(['needs-walking-verifier', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: no staircase or warp to ${hex(to)} the core reports; some stairs between floors are not in its stair scan, so only a walk can tell (#57)`]);
       else findings.push(['not-in-game', `${c.id} (${c.kind}) room ${hex(room)} -> ${hex(to)}: the core reports no door, stairs, pit or warp from ${hex(room)} to ${hex(to)}`]);
     }
     for (const [to, how] of links) {
